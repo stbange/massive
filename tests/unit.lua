@@ -1,0 +1,299 @@
+-- Run with Lua 5.1 from the repository root.
+local marks, saves, presses, held = {}, {}, {}, {}
+local sprites, lines = 0, {}
+local canvas_width = 1280
+local entity_id = 0
+local axis_x, axis_y, mouse_x, mouse_z, wall_hit, refuse_save
+local function nothing() end
+local function entity()
+    entity_id = entity_id + 1
+    return entity_id
+end
+local function services(overrides)
+    return setmetatable(overrides or {}, {__index = function() return nothing end})
+end
+local function include(path) return assert(loadfile('game/' .. path))() end
+local function derive(seed, key, index)
+    local value = seed * 101 + index * 941
+    for i = 1, #key do value = (value * 131 + key:byte(i)) % 2147483647 end
+    return value
+end
+local function write(slot, value)
+    if refuse_save then return false end
+    saves[slot] = value
+    return true
+end
+local function read(slot) return saves[slot] end
+
+eng = {
+    mod = {include=include}, gen = {seed_derive=derive}, xr = services(),
+    asset = services({load_texture=entity, load_mesh=entity, box=entity, cylinder=entity}),
+    audio = services({load=entity}),
+    scene = services({spawn=entity}),
+    camera = services({width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end}),
+    render = services({add_light=entity, draw_sprite=function() sprites=sprites+1 end,
+        draw_text=function(text) lines[#lines+1]=text end}),
+    fx = services({spawn=entity}), particles = services(),
+    physics = {add_body=entity, slide_move=function(_,x,_,z,dx,dz) return x+dx,z+dz end,
+        raycast=function() return wall_hit end},
+    input = {pressed=function(a) return presses[a] == true end,
+        down=function(a) return held[a] == true end,
+        axis2d=function() return axis_x or 0, axis_y or 0 end,
+        aim_axis=function() return axis_x or 0, axis_y or 0 end},
+    save = {write=write,read=read},
+}
+
+game = {state={},seed=42}
+local function mark(_, line)
+    local source = debug.getinfo(2, 'S').source:match('^@(game/scripts/.*%.lua)$')
+    if source then
+        marks[source] = marks[source] or {}
+        marks[source][line] = true
+    end
+end
+
+debug.sethook(mark, 'l')
+local story, rules, definition = include('scripts/campaign.lua'),include('scripts/combat.lua'),include('scripts/content.lua')
+local land, visual = include('scripts/landscape.lua'),include('scripts/presentation.lua')
+
+-- Serializing a checkpoint rejects malformed, impossible and out-of-range data.
+local c = story.new()
+assert(c.seed==42 and story.new(0).seed==1)
+assert(story.decode(story.encode(c)).seed==42)
+for _, raw in ipairs({false,'','M2:1:1:1:0:0:0:0:0',string.rep('9',91),'M1:0:1:1:0:0:0:0:0',
+        'M1:1:2:1:0:0:0:0:0','M1:1:1:1:0:0:0:1:0','M1:9999999999:1:1:0:0:0:0:0'}) do
+    assert(story.decode(raw)==nil)
+end
+assert(story.load(read)==nil)
+assert(story.save(c,write) and c.revision==1)
+assert(story.save(c,write) and story.load(read).revision==2)
+saves['massive-b']='invalid'
+assert(story.load(read).revision==1)
+refuse_save=true
+assert(not story.save(c,write) and c.revision==2)
+refuse_save=false
+c.revision=1000000
+assert(not story.save(c,write) and c.revision==1000000)
+saves={}
+
+-- Authored routes connect every starting point, room and exit over 1,000 seeds.
+local motives, room_variants = {}, {}
+for seed = 1, 1000 do
+    c = story.new(seed)
+    for chapter = 1, 4 do
+        for area = 1, 2 do
+            local m = story.layout(definition,c,derive)
+            local repeated = story.layout(definition,c,derive)
+            assert(m.crossing == repeated.crossing and m.rooms[2].x == repeated.rooms[2].x)
+            assert(m.start[2] > m.rooms[1].z and m.rooms[1].z > m.rooms[2].z and m.rooms[2].z > m.rooms[3].z)
+            motives[m.motive.aggressor] = true
+            if area==1 then
+                assert(math.abs(m.crossing)==6 and #m.exits==1 and m.exits[1][2]<m.rooms[3].z)
+            else
+                for _, room in ipairs(m.rooms) do
+                    assert(math.abs(room.x)+2.9<13.4 and room.count>0)
+                    room_variants[room.x]=true
+                end
+                for _, exit in ipairs(m.exits) do assert(exit[2] < m.rooms[3].z and math.abs(exit[1]) < 13.4) end
+                assert(m.rooms[3].boss)
+            end
+            story.advance(c,seed%2+1)
+        end
+    end
+    assert(c.victory and story.ending(c,definition.motives[seed%3+1]):find('sealed'))
+end
+assert(motives.robbers and motives.slavers and motives['the levy'])
+assert(room_variants[-4] and room_variants[0] and room_variants[4])
+for choice=1,2 do
+    c=story.new(42)
+    c.chapter,c.choice=2,choice
+    local m=story.layout(definition,c,derive)
+    assert(m.crossing==(choice==1 and -6 or 6))
+end
+
+-- Verify mastery bounds, sword arcs, spell lines and a single credit per action.
+local function close(a,b) return math.abs(a-b)<.00001 end
+local dx,dz,len = rules.direction(3,4)
+assert(close(dx,.6) and close(dz,.8) and len==5)
+assert(rules.direction(0,0)==0)
+local x,z = rules.screen(rules.screen(.6,.8))
+assert(close(x,.6) and close(z,.8))
+for _, row in ipairs({{0,0},{7,0},{8,1},{25,1},{26,2},{61,2},{62,3}}) do assert(rules.rank(row[1])==row[2]) end
+assert(rules.technique('sword',62).damage==13*27 and rules.technique('spell',62).range>12)
+local p=rules.hero(0,0,story.new(42))
+local a=rules.enemy(1,definition.enemies.raider,0,-1,false)
+local b=rules.enemy(2,definition.enemies.orc,0,-2,false)
+local g=rules.enemy(3,definition.enemies.brute,0,-4,true)
+local t=rules.enemy(4,definition.enemies.raider,0,2,false)
+local n=rules.enemy(5,definition.enemies.raider,0,-2,false)
+b.az,n.phase=1,'wind'
+local sword={kind='sword',move=rules.technique('sword',0),x=0,z=-1}
+local spell={kind='spell',move=rules.technique('spell',0),x=0,z=-1}
+local function clear() return true end
+assert(rules.hit_enemies(p,sword,{a,b,t,n},clear)==3 and p.sword==1)
+assert(a.hp==11 and b.hp>38 and t.hp==24 and n.phase=='recover')
+g.phase='wind'
+assert(rules.hit_enemies(p,spell,{a,g,t},clear)==2 and p.spell==1 and a.hp==0 and g.phase=='wind')
+assert(rules.hit_enemies(p,spell,{g},function() return false end)==0 and p.spell==1)
+assert(rules.hero_damage(p,8) and not rules.hero_damage(p,8))
+p.invuln,p.evade=0,.1
+assert(not rules.hero_damage(p,8))
+local events={}
+local sim={enemies={b},visible=clear,move=function(x,z,dx,dz) return x+dx,z+dz end,
+    signal=function(kind) events[#events+1]=kind end}
+local function tick(opts,dt)
+    opts.mx,opts.mz=opts.mx or 0,opts.mz or 0
+    rules.step_hero(p,opts,dt,sim)
+end
+p.evade,p.focus=0,0
+tick({cast=true},.01)
+assert(not p.attack)
+p.focus=68
+tick({cast=true,ax=0,az=-1,direct=true},.21)
+assert(events[#events]=='spell' and p.spell==2)
+tick({sword=true},.8)
+assert(events[#events]=='sword')
+tick({dodge=true},.03)
+assert(p.dodge>0 and events[#events]=='dodge')
+tick({dodge=true,mx=1},1)
+p=rules.hero(0,0,story.new(1))
+tick({mz=-1},.02)
+assert(p.az==-1 and p.z<0)
+for _, name in ipairs({'archer','brute','demon'}) do
+    local e=rules.enemy(1,definition.enemies[name],0,-2,true)
+    rules.step_enemy(e,p,.01,sim)
+    assert(e.phase=='wind')
+    rules.step_enemy(e,p,.02,sim)
+    rules.step_enemy(e,p,1.4,sim)
+    assert(e.phase=='recover')
+    rules.step_enemy(e,p,2,sim)
+    assert(e.phase=='idle')
+    e.x,e.z=0,-10
+    sim.visible=function() return false end
+    local before=e.z
+    rules.step_enemy(e,p,.2,sim)
+    assert(e.z>before)
+    sim.visible=clear
+end
+rules.step_enemy(a,p,1,sim)
+
+-- Exercise real entry points against deterministic fake platform services.
+include('scripts/main.lua')
+init()
+update(.016)
+draw()
+assert(#lines==3 and sprites>0)
+canvas_width=390
+local previous=#lines
+draw()
+assert(#lines-previous==4 and lines[#lines]:match('SPELL 1'))
+canvas_width=1280
+local S=game.state
+local function open(chapter,area,choice)
+    c=story.new(42)
+    c.chapter,c.area,c.choice,c.revision=chapter,area,choice,2
+    saves={['massive-b']=story.encode(c)}
+    init()
+    return S.world,S.hero
+end
+for chapter=1,4 do
+    for area=1,2 do
+        local w,h=open(chapter,area,chapter>1 and 2 or 0)
+        assert(h.view_span>=46)
+        axis_x,axis_y=.4,.8
+        update(.18)
+        axis_x,axis_y=0,0
+        mouse_x,mouse_z=h.x+4,h.z-2
+        update(.04)
+        mouse_x,mouse_z=h.x,h.z
+        update(.04)
+        mouse_x,mouse_z=nil,nil
+        for _, e in ipairs(w.enemies) do
+            e.phase,e.timer='wind',.3
+            if e.boss then
+                visual.animate(e)
+                e.phase,e.timer='recover',.3
+                visual.animate(e)
+                e.phase='idle'
+                visual.animate(e)
+                e.phase='wind'
+            end
+        end
+        visual.signal(w,'sword',h,sword)
+        visual.signal(w,'spell',h,spell)
+        visual.signal(w,'enemy',w.enemies[1])
+        visual.signal(w,'dodge',h)
+        visual.step(w,h,.10,1,2)
+        draw()
+        visual.step(w,h,.3)
+        h.hurt=1
+        draw()
+        h.hurt,h.evade=0,1
+        draw()
+        h.evade,h.wait=0,.3
+        draw()
+        h.wait,h.attack=0,{kind='sword'}
+        draw()
+        h.attack.kind='spell'
+        draw()
+        h.attack=nil
+        for _, e in ipairs(w.enemies) do e.phase='recover'; draw(); e.hp=0 end
+        update(.02)
+        draw()
+        assert(w.alive==0)
+        if area==2 and chapter==1 then
+            h.x,h.z=w.map.exits[2][1],w.map.exits[2][2]
+        else
+            h.x,h.z=w.map.exits[1][1],w.map.exits[1][2]
+        end
+        update(.02)
+        draw()
+        presses.interact=true
+        update(.02)
+        presses.interact=false
+        draw()
+        if chapter==4 and area==2 then
+            assert(S.journey.victory)
+            update(.02)
+        end
+        land.clear(w)
+    end
+end
+local w,h=open(1,1,0)
+h.x,h.z=w.map.exits[1][1],w.map.exits[1][2]
+update(.02)
+assert(S.exit and S.banner_time>0)
+h.hp=0
+draw()
+presses.interact=true
+update(.02)
+presses.interact=false
+assert(S.hero.hp==100)
+presses.restart=true
+update(.02)
+draw()
+assert(S.restart_time>0)
+refuse_save=true
+update(.02)
+assert(S.journey.seed~=42 and S.banner_time>0)
+refuse_save=false
+presses.restart=false
+S.wave=2
+S.hero.sword=8
+update(1.9)
+draw()
+S.hero.spell=26
+wall_hit=true
+local too_close=w.visible(0,0,0,0)
+assert(too_close and not w.visible(0,0,1,0))
+wall_hit=nil
+update(.015)
+draw()
+
+debug.sethook()
+local output=assert(io.open(arg[1],'w'))
+for file, hits in pairs(marks) do
+    for line in pairs(hits) do output:write(file, ':',line,'\n') end
+end
+output:close()
+print('Lua unit tests passed')

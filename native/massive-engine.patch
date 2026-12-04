@@ -1,0 +1,603 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -166,6 +166,7 @@
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_version.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_cli.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_math.c"
++    "${CMAKE_CURRENT_SOURCE_DIR}/src/massive_view.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_mem.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_log.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/eng_jobs.c"
+--- a/include/engine/eng_render.h
++++ b/include/engine/eng_render.h
+@@ -65,6 +65,7 @@
+     float z_near;
+     float z_far;
+     uint16_t pocket_id;
++    float orthographic_height;
+ } eng_camera_t;
+ 
+ typedef struct {
+@@ -173,6 +174,9 @@
+ eng_water_cfg_t eng_water_default(void);
+ eng_sky_config_t eng_sky_default(void);
+ eng_camera_t eng_camera_default(void);
++eng_mat4_t eng_camera_projection(const eng_camera_t *cam, float aspect);
++bool eng_camera_ground(const eng_camera_t *cam, float aspect, float nx, float ny,
++                       float y, eng_vec3_t *point);
+ 
+ eng_renderer_t *eng_renderer_create(eng_vfs_t *vfs, eng_asset_cache_t *assets, int width, int height);
+ void eng_renderer_destroy(eng_renderer_t *r);
+--- a/src/eng_render.c
++++ b/src/eng_render.c
+@@ -820,7 +820,7 @@
+     eng_shader_set_v4(sh, "u_fb_depth", (eng_vec4_t){
+         1.0f / (float)(r->internal_w > 0 ? r->internal_w : 1),
+         1.0f / (float)(r->internal_h > 0 ? r->internal_h : 1),
+-        z_near > 0.001f ? z_near : 0.08f,
++        fabsf(z_near) > 0.001f ? z_near : 0.08f,
+         z_far > 1.0f ? z_far : 500.0f
+     });
+     eng_shader_set_mat4(sh, "u_light_vp", light_vp);
+@@ -1150,7 +1150,9 @@
+             }
+         }
+         eng_mesh_data_t smd;
+-        if (eng_sprite_build_batch(sub, sub_n, pocket_id, cam_pos, cam_right, cam_up, &smd) > 0) {
++        eng_vec3_t parallel_back = eng_v3(view->m[2], view->m[6], view->m[10]);
++        if (eng_sprite_build_batch_view(sub, sub_n, pocket_id, cam_pos, cam_right, cam_up,
++                                        z_near < 0.0f ? &parallel_back : NULL, &smd) > 0) {
+             uint32_t eff_tid = (tid == 0 && is_sph) ? r->soft_particle_tex : tid;
+             const eng_gpu_tex_t *gt = eng_asset_get_texture(r->assets, eff_tid);
+             gl->ActiveTexture(ENG_GL_TEXTURE0);
+@@ -1481,7 +1483,7 @@
+     if (view_count > ENG_MAX_VIEWPORTS) view_count = ENG_MAX_VIEWPORTS;
+     const eng_gl_api_t *gl = eng_gl();
+     bool xr_on = (xr != NULL && eng_xr_is_active(xr));
+-    (void)sync_internal_targets(r, xr_on);
++    (void)sync_internal_targets(r, false);
+ 
+     int iw = r->internal_w, ih = r->internal_h;
+     gl->Disable(ENG_GL_BLEND);
+@@ -1523,7 +1525,10 @@
+             if (!xe) continue;
+             view = xe->view;
+             proj = xe->proj;
+-            memcpy(vp_rect, xe->viewport, sizeof(vp_rect));
++            vp_rect[0] = (int)lroundf((float)xe->viewport[0] * (float)iw / (float)r->width);
++            vp_rect[1] = (int)lroundf((float)xe->viewport[1] * (float)ih / (float)r->height);
++            vp_rect[2] = (int)lroundf((float)(xe->viewport[0] + xe->viewport[2]) * (float)iw / (float)r->width) - vp_rect[0];
++            vp_rect[3] = (int)lroundf((float)(xe->viewport[1] + xe->viewport[3]) * (float)ih / (float)r->height) - vp_rect[1];
+             if (vp_rect[2] <= 0 || vp_rect[3] <= 0) {
+                 vp_rect[0] = (pass == 0) ? 0 : (iw / 2);
+                 vp_rect[1] = 0;
+@@ -1549,12 +1554,8 @@
+             eng_vec3_t up = eng_quat_rotate_v3(cam->rot, eng_v3(0.0f, 1.0f, 0.0f));
+             view = eng_mat4_look_at(cam->pos, eng_v3_add(cam->pos, fwd), up);
+             float aspect = (float)vp_rect[2] / (float)vp_rect[3];
+-            float fov_y = cam->fov_y_deg * ENG_DEG2RAD;
+-            if (aspect < 1.0f) {
+-                fov_y = 2.0f * atanf(tanf(fov_y * 0.5f) / fmaxf(aspect, 0.55f));
+-                if (fov_y > 105.0f * ENG_DEG2RAD) fov_y = 105.0f * ENG_DEG2RAD;
+-            }
+-            proj = eng_mat4_perspective(fov_y, aspect, zn, zf);
++            proj = eng_camera_projection(cam, aspect);
++            if (cam->orthographic_height > 0.0f) zn = -zn;
+             if (pass == 0) {
+                 eng_mat4_t vp0 = eng_mat4_mul(&proj, &view);
+                 (void)eng_mat4_invert(&vp0, &primary_inv_vp);
+@@ -1609,6 +1610,7 @@
+     const eng_camera_t *c0 = &views[0].cam;
+     float zn0 = c0->z_near > 0.001f ? c0->z_near : 0.08f;
+     float zf0 = c0->z_far > 1.0f ? c0->z_far : 500.0f;
++    if (!xr_on && c0->orthographic_height > 0.0f) zn0 = -zn0;
+     bool single_view = (!xr_on && view_count == 1);
+     int sharp_mode = r->retro.sharp_upscale;
+     if (sharp_mode == 0 && (iw < r->width || ih < r->height)) sharp_mode = 1;
+--- a/include/engine/eng_sprite.h
++++ b/include/engine/eng_sprite.h
+@@ -34,6 +34,10 @@
+ int eng_sprite_dir8_index(eng_vec3_t cam_pos, eng_vec3_t sprite_pos, float sprite_yaw_rad);
+ 
+ /* Append camera-oriented quads for all sprites matching active_pocket into out_mesh. */
++size_t eng_sprite_build_batch_view(const eng_sprite_item_t *items, size_t count,
++                                   uint16_t pocket, eng_vec3_t camera, eng_vec3_t right, eng_vec3_t up,
++                                   const eng_vec3_t *parallel_back, eng_mesh_data_t *out_mesh);
++
+ size_t eng_sprite_build_batch(const eng_sprite_item_t *items, size_t count,
+                               uint16_t active_pocket, eng_vec3_t cam_pos, eng_vec3_t cam_right, eng_vec3_t cam_up,
+                               eng_mesh_data_t *out_mesh);
+--- a/src/eng_sprite.c
++++ b/src/eng_sprite.c
+@@ -18,6 +18,12 @@
+ size_t eng_sprite_build_batch(const eng_sprite_item_t *items, size_t count,
+                               uint16_t active_pocket, eng_vec3_t cam_pos, eng_vec3_t cam_right, eng_vec3_t cam_up,
+                               eng_mesh_data_t *out_mesh) {
++    return eng_sprite_build_batch_view(items, count, active_pocket, cam_pos, cam_right, cam_up, NULL, out_mesh);
++}
++
++size_t eng_sprite_build_batch_view(const eng_sprite_item_t *items, size_t count,
++                                   uint16_t active_pocket, eng_vec3_t cam_pos, eng_vec3_t cam_right, eng_vec3_t cam_up,
++                                   const eng_vec3_t *parallel_back, eng_mesh_data_t *out_mesh) {
+     if (!out_mesh) return 0;
+     eng_mesh_data_init(out_mesh);
+     if (!items || count == 0) return 0;
+@@ -36,10 +42,11 @@
+         const eng_sprite_item_t *sp = &items[i];
+         if (sp->pocket_id != active_pocket) continue;
+ 
++        eng_vec3_t to_eye = parallel_back ? *parallel_back : eng_v3_sub(cam_pos, sp->pos);
+         eng_vec3_t right = cam_right;
+         eng_vec3_t up = (sp->mode == ENG_SPRITE_BILLBOARD_SPHERICAL) ? cam_up : eng_v3(0.0f, 1.0f, 0.0f);
+         if (sp->mode != ENG_SPRITE_BILLBOARD_SPHERICAL) {
+-            eng_vec3_t to_cam = eng_v3(cam_pos.x - sp->pos.x, 0.0f, cam_pos.z - sp->pos.z);
++            eng_vec3_t to_cam = eng_v3(to_eye.x, 0.0f, to_eye.z);
+             eng_vec3_t fwd = eng_v3_norm(to_cam);
+             if (eng_v3_dot(fwd, fwd) < 0.1f) fwd = eng_v3(0.0f, 0.0f, 1.0f);
+             right = eng_v3_cross(up, fwd);
+@@ -47,7 +54,7 @@
+ 
+         eng_vec4_t uv = sp->uv_rect;
+         if (sp->mode == ENG_SPRITE_DIRECTIONAL_8) {
+-            int dir8 = eng_sprite_dir8_index(cam_pos, sp->pos, sp->facing_yaw_rad);
++            int dir8 = eng_sprite_dir8_index(to_eye, eng_v3(0, 0, 0), sp->facing_yaw_rad);
+             float du = (uv.z - uv.x) * 0.125f;
+             uv.x = uv.x + (float)dir8 * du;
+             uv.z = uv.x + du;
+@@ -55,7 +62,7 @@
+ 
+         eng_vec3_t rx = eng_v3_scale(right, sp->size.x * 0.5f);
+         eng_vec3_t ry = eng_v3_scale(up, sp->size.y);
+-        eng_vec3_t nrm = eng_v3_norm(eng_v3_sub(cam_pos, sp->pos));
++        eng_vec3_t nrm = eng_v3_norm(to_eye);
+         if (eng_v3_dot(nrm, nrm) < 0.1f) nrm = eng_v3(0.0f, 0.0f, 1.0f);
+         eng_vec3_t base_p = eng_v3_add(sp->pos, eng_v3_scale(nrm, 0.025f));
+         if (fabsf(sp->pos.y) < 0.015f) base_p.y = 0.015f;
+--- a/shaders/common.glsl
++++ b/shaders/common.glsl
+@@ -11,6 +11,8 @@
+ }
+ 
+ float eng_linear_depth(float d_buf, float zn, float zf) {
++    // The renderer sends negative near distance for an orthographic view.
++    if (zn < 0.0) return mix(-zn, zf, d_buf);
+     float z_ndc = d_buf * 2.0 - 1.0;
+     return (2.0 * zn * zf) / max(zf + zn - z_ndc * (zf - zn), 0.0001);
+ }
+--- a/src/eng_lua.c
++++ b/src/eng_lua.c
+@@ -361,6 +361,10 @@
+     eng_input_inject_action(get_rt(L)->input, luaL_checkstring(L, 1), lua_toboolean(L, 2));
+     return 0;
+ }
++static int l_input_inject_axis(lua_State *L) {
++    eng_input_inject_axis(get_rt(L)->input, luaL_checkstring(L, 1), chk_f(L, 2));
++    return 0;
++}
+ static eng_vec2_t get_look_delta(const eng_runtime_t *rt) {
+     if (!rt) return (eng_vec2_t){0.0f, 0.0f};
+     bool allow = eng_platform_is_mouse_lock(rt->plat) ||
+@@ -368,6 +372,12 @@
+                  eng_input_is_touch_active(rt->input) ||
+                  eng_input_down(rt->input, "fire");
+     return allow ? eng_input_mouse_delta(rt->input) : (eng_vec2_t){0.0f, 0.0f};
++}
++static int l_input_aim_axis(lua_State *L) {
++    eng_input_t *input = get_rt(L)->input;
++    lua_pushnumber(L, eng_input_axis(input, "aim_x"));
++    lua_pushnumber(L, eng_input_axis(input, "aim_y"));
++    return 2;
+ }
+ static int l_input_set_mouse_lock(lua_State *L) {
+     eng_runtime_t *rt = get_rt(L);
+@@ -605,6 +615,33 @@
+     if (!lua_isnoneornil(L, 7)) rt->cam.pocket_id = (uint16_t)luaL_checkinteger(L, 7);
+     rt->views[0].cam = rt->cam;
+     return 0;
++}
++static int l_cam_width(lua_State *L) {
++    int width;
++    eng_platform_get_size(get_rt(L)->plat, &width, NULL);
++    lua_pushinteger(L, width);
++    return 1;
++}
++static int l_cam_ortho(lua_State *L) {
++    eng_runtime_t *rt = get_rt(L);
++    rt->cam.orthographic_height = eng_clampf(chk_f(L, 1), 0.0f, 256.0f);
++    rt->views[0].cam = rt->cam;
++    return 0;
++}
++static int l_cam_mouse_ground(lua_State *L) {
++    eng_runtime_t *rt = get_rt(L);
++    int w, h;
++    eng_platform_get_size(rt->plat, &w, &h);
++    if (w < 1 || h < 1 || eng_platform_is_headless(rt->plat) ||
++        eng_xr_is_active(rt->xr) || eng_input_is_touch_active(rt->input)) return 0;
++    eng_vec2_t mouse = eng_input_mouse_pos(rt->input);
++    if (mouse.x <= 0 || mouse.y <= 0 || mouse.x >= (float)w || mouse.y >= (float)h) return 0;
++    eng_vec3_t point;
++    if (!eng_camera_ground(&rt->cam, (float)w / (float)h, 2.0f * mouse.x / (float)w - 1.0f,
++                           1.0f - 2.0f * mouse.y / (float)h, opt_f(L, 1, 0), &point)) return 0;
++    lua_pushnumber(L, point.x);
++    lua_pushnumber(L, point.z);
++    return 2;
+ }
+ static int l_cam_get(lua_State *L) {
+     eng_runtime_t *rt = get_rt(L);
+@@ -1085,6 +1122,12 @@
+         ENG_SPRITE_BILLBOARD_Y,
+         lua_toboolean(L, 11) != 0
+     };
++    sp.uv_rect = opt_tbl_v4(L, 12, sp.uv_rect);
++    if (!lua_isnoneornil(L, 13)) {
++        sp.mode = ENG_SPRITE_DIRECTIONAL_8;
++        sp.facing_yaw_rad = chk_f(L, 13);
++    }
++    sp.tint.w = eng_clampf(opt_f(L, 14, 1.0f), 0.0f, 1.0f);
+     eng_renderer_submit_sprites(rt->renderer, &sp, 1);
+     return 0;
+ }
+@@ -1791,6 +1834,12 @@
+     lua_pushinteger(L, eng_audio_synth_retro(get_rt(L)->audio, &sd));
+     return 1;
+ }
++static int l_audio_load(lua_State *L) {
++    eng_runtime_t *rt = get_rt(L);
++    const char *path = luaL_checkstring(L, 1);
++    lua_pushinteger(L, eng_audio_load_vfs(rt->audio, rt->vfs, path));
++    return 1;
++}
+ static int l_audio_play(lua_State *L) {
+     eng_voice_desc_t vd = eng_voice_default_desc((uint32_t)luaL_checkinteger(L, 1));
+     if (!lua_isnoneornil(L, 2)) {
+@@ -1867,6 +1916,30 @@
+     return 1;
+ }
+ 
++static int l_mod_include(lua_State *L) {
++    eng_runtime_t *rt = get_rt(L);
++    const char *path = luaL_checkstring(L, 1);
++    size_t len = strlen(path), bytes = 0;
++    if (len < 13 || strncmp(path, "scripts/", 8) != 0 || strcmp(path + len - 4, ".lua") != 0) {
++        return luaL_error(L, "Expected a Lua file under scripts/");
++    }
++    char clean[256];
++    if (!eng_vfs_sanitize_path(path, clean, sizeof(clean)) || strcmp(path, clean) != 0) {
++        return luaL_error(L, "Invalid script path");
++    }
++    char *source = eng_vfs_read_all(rt->vfs, clean, &bytes);
++    if (!source) return luaL_error(L, "Missing game script %s", clean);
++    char chunk[258];
++    snprintf(chunk, sizeof(chunk), "@%s", clean);
++    int result = source[0] == 27 ? -1 : luaL_loadbuffer(L, source, bytes, chunk);
++    free(source);
++    if (result == -1) return luaL_error(L, "Expected Lua source in %s", clean);
++    if (result != 0) return lua_error(L);
++    lua_rawgeti(L, LUA_REGISTRYINDEX, rt->sandbox_ref);
++    lua_setfenv(L, -2);
++    lua_call(L, 0, 1);
++    return 1;
++}
+ static int l_mod_on(lua_State *L) {
+     eng_runtime_t *rt = get_rt(L);
+     const char *ev = luaL_checkstring(L, 1);
+@@ -3591,8 +3664,10 @@
+     {"math",      "range",            l_math_range,            "(lo: number, hi: number): number", "Return deterministic float in [lo, hi]"},
+     {"math",      "clamp",            l_math_clamp,            "(x: number, lo: number, hi: number): number", "Clamp scalar"},
+     {"math",      "dist3",            l_math_dist3,            "(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number", "3D Euclidean distance"},
++    {"input",     "aim_axis",         l_input_aim_axis,        "(): number, number", "Read independent right stick"},
+     {"input",     "down",             l_input_down,            "(action: string): boolean", "True while logical action is held"},
+     {"input",     "pressed",          l_input_pressed,         "(action: string): boolean", "True on rising edge of logical action"},
++    {"input",     "inject_axis",      l_input_inject_axis,     "(axis: string, value: number)", "Inject an analog axis for playtests"},
+     {"input",     "axis2d",           l_input_axis,            "(neg_x: string, pos_x: string, neg_y: string, pos_y: string): number, number", "2D normalized input vector"},
+     {"input",     "inject",           l_input_inject,          "(action: string, down: boolean)", "Inject deterministic virtual input for playtests"},
+     {"input",     "set_mouse_lock",   l_input_set_mouse_lock,  "(locked: boolean): boolean", "Request or release relative mouse pointer lock (ESC unlocks)"},
+@@ -3625,7 +3700,10 @@
+     {"scene",     "set_wetness",      l_scene_set_wetness,     "(ent: number, wetness: number)", "Set physical porous wetting darkening and gloss (0..1)"},
+     {"scene",     "dump_json",        l_scene_dump_json,       "(): string", "Compact JSON entity snapshot for diagnostics"},
+     {"camera",    "set",              l_cam_set,               "(x: number, y: number, z: number, pitch?: number, yaw?: number, roll?: number, pocket?: integer)", "Set active camera pose & pocket"},
++    {"camera",    "orthographic",     l_cam_ortho,             "(height: number)", "Set flat-screen vertical span in meters or zero for perspective"},
++    {"camera",    "mouse_ground",     l_cam_mouse_ground,      "(height?: number): number, number", "Pick X and Z on a horizontal plane"},
+     {"camera",    "look_at",          l_cam_look_at,           "(ex: number, ey: number, ez: number, tx: number, ty: number, tz: number, pocket?: integer)", "Aim camera at 3D target"},
++    {"camera",    "width",            l_cam_width,             "(): integer", "Get the logical window width for HUD wrapping"},
+     {"camera",    "get",              l_cam_get,               "(): number, number, number, integer", "Return camera x, y, z, pocket_id"},
+     {"camera",    "set_split",        l_cam_set_split,         "(count: integer, layout?: string)", "Configure 1..4 split-screen viewports (vertical|horizontal|top2_bot1|grid4) and split keyboard"},
+     {"camera",    "set_viewport",     l_cam_set_viewport,      "(idx: integer, x: number, y: number, w: number, h: number)", "Set normalized top-left viewport rectangle for view 1..4"},
+@@ -3650,7 +3728,7 @@
+     {"asset",     "sphere",           l_asset_sphere,          "(radius?: number, rings?: integer, sectors?: integer): integer", "Create procedural sphere GPU mesh"},
+     {"asset",     "cylinder",         l_asset_cylinder,        "(r_bot?: number, r_top?: number, height?: number, slices?: integer): integer", "Create cylinder/cone GPU mesh"},
+     {"asset",     "voxel_ascii",      l_asset_voxel_ascii,     "(layers: table, sx?: integer, sy?: integer, sz?: integer, vs?: number): integer, integer", "Build greedy-meshed AO voxel chunk and return mesh_id, voxel_id"},
+-    {"asset",     "load_mesh",        l_asset_load_mesh,       "(vpath: string): integer", "Load .gltf/.glb/.obj mesh from VFS"},
++    {"asset",     "load_mesh",        l_asset_load_mesh,       "(vpath: string): integer", "Load .gltf/.glb/.obj/.vox mesh from VFS"},
+     {"asset",     "load_texture",     l_asset_load_tex,        "(vpath: string, nearest?: boolean): integer", "Load PNG/JPG texture from VFS"},
+     {"asset",     "load_cubemap",     l_asset_load_cubemap,    "(faces: table, nearest?: boolean): integer", "Load 6-face skybox cubemap {px,nx,py,ny,pz,nz} from VFS"},
+     {"portal",    "link",             l_portal_link,           "(src_ent: number, dst_ent: number, w: number, h: number, scale_ratio?: number, passable?: boolean, bidir?: boolean): integer", "Link portals across pockets"},
+@@ -3702,6 +3780,7 @@
+     {"anim",      "ik_two_bone",      l_anim_ik_two_bone,      "(ent: number, hip: integer, knee: integer, ankle: integer, tx: number, ty: number, tz: number): boolean", "Solve analytical 2-bone limb IK"},
+     {"anim",      "ik_fabrik",        l_anim_ik_fabrik,        "(ent: number, chain_bones: table, tx: number, ty: number, tz: number, iters?: integer): boolean", "Solve multi-joint FABRIK chain IK"},
+     {"audio",     "synth",            l_audio_synth,           "(wave?: string, freq_start?: number, dur?: number, freq_end?: number): integer", "Synthesize retro ADSR sound clip"},
++    {"audio",     "load",             l_audio_load,            "(path: string): integer", "Load external WAV or Ogg"},
+     {"audio",     "play",             l_audio_play,            "(clip_id: integer, x?: number, y?: number, z?: number, pocket?: integer): integer", "Play 2D or cross-portal 3D spatial sound"},
+     {"ai",        "set_grid",         l_ai_set_grid,           "(pocket: integer, cell_size: number, w: integer, d: integer, walk_tbl?: table): boolean", "Register walkable NavGrid"},
+     {"ai",        "find_path",        l_ai_find_path,          "(p0: integer, x0: number, y0: number, z0: number, p1: integer, x1: number, y1: number, z1: number): table", "Portal-traversing A* pathfinding"},
+@@ -3725,6 +3804,7 @@
+     {"save",      "read",             l_save_read,             "(slot: string): string|nil", "Read versioned ENGB save slot"},
+     {"i18n",      "set_lang",         l_i18n_set,              "(lang: string): boolean", "Switch active localization language"},
+     {"i18n",      "t",                l_i18n_t,                "(key: string): string", "Translate UTF-8 key with fallback"},
++    {"mod",       "include",          l_mod_include,           "(path: string): any", "Execute external Lua in the game sandbox"},
+     {"mod",       "on",               l_mod_on,                "(event: string, fn: function)", "Register sandboxed mod event hook"},
+     {"mod",       "emit",             l_mod_emit,              "(event: string, payload?: any)", "Emit event to active mods"},
+     {"capture",   "screenshot",       l_capture_screenshot,    "(rel_path?: string): boolean", "Save PNG screenshot inside captures/ directory"},
+@@ -3932,6 +4012,8 @@
+     lua_newtable(L);
+     lua_newtable(L);
+     lua_setfield(L, -2, "state");
++    lua_pushnumber(L, (lua_Number)(rt->cfg.seed % 2147483647u));
++    lua_setfield(L, -2, "seed");
+     lua_setfield(L, -2, "game");
+ 
+     /* Self-reference _G inside sandbox */
+@@ -3986,6 +4068,7 @@
+     if (rt->mod_dir_buf[0]) eng_vfs_mount(rt->vfs, rt->mod_dir_buf, 20, false);
+ 
+     eng_platform_config_t pcfg = eng_platform_default_config();
++    pcfg.title = "Massive";
+     pcfg.width = c.width > 0 ? c.width : 640;
+     pcfg.height = c.height > 0 ? c.height : 480;
+     pcfg.headless = c.headless || c.is_server;
+@@ -4002,6 +4085,14 @@
+     eng_input_bind_key(rt->input, "jump", SDL_SCANCODE_SPACE);
+     eng_input_bind_key(rt->input, "fire", SDL_SCANCODE_RETURN);
+     eng_input_bind_key(rt->input, "interact", SDL_SCANCODE_E);
++    eng_input_bind_gamepad_button(rt->input, "interact", SDL_GAMEPAD_BUTTON_EAST);
++    eng_input_bind_key(rt->input, "cast", SDL_SCANCODE_Q);
++    eng_input_bind_mouse_button(rt->input, "cast", SDL_BUTTON_RIGHT);
++    eng_input_bind_gamepad_button(rt->input, "cast", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
++    eng_input_bind_key(rt->input, "jump", SDL_SCANCODE_LSHIFT);
++    eng_input_bind_key(rt->input, "restart", SDL_SCANCODE_R);
++    eng_input_bind_axis_gamepad(rt->input, "aim_x", SDL_GAMEPAD_AXIS_RIGHTX, 1.0f);
++    eng_input_bind_axis_gamepad(rt->input, "aim_y", SDL_GAMEPAD_AXIS_RIGHTY, -1.0f);
+     eng_input_bind_mouse_button(rt->input, "fire", 1);
+     /* Local 3-player cooperative keyboard bindings (WASD+E, IJKL+U, Arrows+Return) + Tab/C/V/1/2/4 */
+     eng_input_bind_key(rt->input, "p1_up", SDL_SCANCODE_W);
+--- a/src/eng_cli.c
++++ b/src/eng_cli.c
+@@ -7,6 +7,8 @@
+ #include <SDL3/SDL_timer.h>
+ #include <signal.h>
+ #include <stdio.h>
++#include <math.h>
++#include <SDL3/SDL_filesystem.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -92,7 +94,8 @@
+         }
+         char id[32];
+         snprintf(id, sizeof(id), "__hud_%zu", i);
+-        eng_ui_hud_label(ui, id, ENG_UI_TOP_LEFT, hx, hy, 680.0f, 26.0f, txt);
++        float label_width = fminf(740.0f, fmaxf(200.0f, 18.0f + 7.7f * (float)strlen(txt)));
++        eng_ui_hud_label(ui, id, ENG_UI_TOP_LEFT, hx, hy, label_width, 26.0f, txt);
+     }
+ }
+ 
+@@ -103,10 +106,13 @@
+     eng_ui_t *ui;
+     eng_editor_t *ed;
+     bool pending_shot;
++    bool failed;
++    float aim_x, aim_y;
++    struct { char name[24]; bool held, pressed; } actions[16];
+ } g_web = {0};
+ 
+ static void eng_web_tick_one(void) {
+-    if (!g_web.rt) return;
++    if (!g_web.rt || g_web.failed || eng_xr_is_active(eng_runtime_xr(g_web.rt))) return;
+     char err[512] = {0};
+     eng_platform_t *plat = eng_runtime_platform(g_web.rt);
+     eng_input_t *inp = eng_runtime_input(g_web.rt);
+@@ -114,13 +120,26 @@
+     float dt = eng_platform_begin_frame(plat);
+     eng_input_begin_frame(inp, dt);
+     eng_input_poll_sdl(inp, plat);
++    if (fabsf(g_web.aim_x) + fabsf(g_web.aim_y) > 0.01f) {
++        eng_input_inject_axis(inp, "aim_x", g_web.aim_x);
++        eng_input_inject_axis(inp, "aim_y", g_web.aim_y);
++    }
++    for (size_t i = 0; i < sizeof(g_web.actions) / sizeof(g_web.actions[0]); ++i) {
++        if (!g_web.actions[i].name[0]) break;
++        eng_input_inject_action(inp, g_web.actions[i].name, g_web.actions[i].held || g_web.actions[i].pressed);
++        g_web.actions[i].pressed = false;
++    }
+     if (eng_input_pressed(inp, "_toggle_editor")) eng_editor_toggle(g_web.ed);
+     if (eng_input_pressed(inp, "_toggle_pie")) eng_editor_toggle_pie(g_web.ed, eng_runtime_scene(g_web.rt), NULL, 0);
+     if (eng_input_pressed(inp, "_toggle_console")) eng_ui_toggle_console(g_web.ui);
+     if (eng_input_pressed(inp, "_toggle_help")) eng_ui_toggle_help(g_web.ui);
+ 
+     if (!eng_editor_is_open(g_web.ed) || eng_editor_is_playing(g_web.ed)) {
+-        eng_runtime_step(g_web.rt, dt, err, sizeof(err));
++        if (!eng_runtime_step(g_web.rt, dt, err, sizeof(err))) {
++            fprintf(stderr, "Runtime error: %s\n", err);
++            g_web.failed = true;
++            return;
++        }
+     }
+     if (!eng_xr_is_active(eng_runtime_xr(g_web.rt))) {
+         int ww = 1280, wh = 720, pw = 1280, ph = 720;
+@@ -168,15 +187,27 @@
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void eng_web_inject_action(const char *action, int down) {
+-    if (!g_web.rt || !action) return;
+-    eng_input_t *inp = eng_runtime_input(g_web.rt);
+-    eng_input_set_touch_active(inp, true);
+-    eng_input_inject_action(inp, action, down != 0);
+-    eng_input_inject_player_action(inp, 0, action, down != 0);
++    if (!g_web.rt || !action || strlen(action) >= sizeof(g_web.actions[0].name)) return;
++    for (size_t i = 0; i < sizeof(g_web.actions) / sizeof(g_web.actions[0]); ++i) {
++        if (g_web.actions[i].name[0] && strcmp(g_web.actions[i].name, action) != 0) continue;
++        snprintf(g_web.actions[i].name, sizeof(g_web.actions[i].name), "%s", action);
++        if (down && !g_web.actions[i].held) g_web.actions[i].pressed = true;
++        g_web.actions[i].held = down != 0;
++        break;
++    }
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void eng_web_inject_axis(const char *axis, float value) {
+     if (g_web.rt && axis) eng_input_inject_axis(eng_runtime_input(g_web.rt), axis, value);
++}
++
++EMSCRIPTEN_KEEPALIVE void eng_web_set_aim_stick(float x, float y) {
++    g_web.aim_x = x;
++    g_web.aim_y = y;
++}
++
++EMSCRIPTEN_KEEPALIVE void eng_web_set_touch_active(int active) {
++    if (g_web.rt) eng_input_set_touch_active(eng_runtime_input(g_web.rt), active != 0);
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void eng_web_set_touch_stick(float x, float y) {
+@@ -215,21 +246,52 @@
+             hands[h].trigger = hp[7];
+             hands[h].grip = hp[8];
+             hands[h].thumbstick = (eng_vec2_t){hp[9], hp[10]};
++            hands[h].button_mask = hp[11] >= 3.0f ? 1u : 0u;
+         }
+     }
+     eng_xr_submit_frame_state(eng_runtime_xr(g_web.rt), (uint32_t)fbo_id, &head, eyes, hands);
++    int w = 0, h = 0;
++    for (int e = 0; e < 2; ++e) {
++        int right = eyes[e].viewport[0] + eyes[e].viewport[2];
++        int top = eyes[e].viewport[1] + eyes[e].viewport[3];
++        if (right > w) w = right;
++        if (top > h) h = top;
++    }
++    if (w > 0 && h > 0) eng_renderer_resize(eng_runtime_renderer(g_web.rt), w, h);
+     char err[256] = {0};
++    eng_input_t *input = eng_runtime_input(g_web.rt);
++    float dt = eng_platform_begin_frame(eng_runtime_platform(g_web.rt));
++    eng_input_begin_frame(input, dt);
++    eng_camera_t *cam = eng_runtime_camera(g_web.rt);
++    eng_xr_t *xr = eng_runtime_xr(g_web.rt);
++    eng_xr_set_diorama_scale(xr, 20.0f);
++    eng_xr_sync_frame(xr, cam->pos, cam->rot, input);
++    if (!eng_runtime_step(g_web.rt, dt, err, sizeof(err))) {
++        fprintf(stderr, "Runtime error: %s\n", err);
++        g_web.failed = true;
++        return;
++    }
++    eng_xr_sync_frame(xr, cam->pos, cam->rot, NULL);
+     eng_runtime_render(g_web.rt, err, sizeof(err));
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void eng_web_end_xr(void) {
+-    if (g_web.rt) eng_xr_end_session(eng_runtime_xr(g_web.rt));
++    if (!g_web.rt) return;
++    eng_xr_end_session(eng_runtime_xr(g_web.rt));
++    eng_input_t *input = eng_runtime_input(g_web.rt);
++    eng_input_inject_action(input, "fire", false);
++    eng_input_inject_action(input, "cast", false);
++    eng_input_inject_action(input, "jump", false);
++    eng_input_inject_action(input, "interact", false);
+ }
+ #endif
+ 
+ int eng_cli_run(int argc, char **argv) {
+     const char *repo_root = ".";
+     const char *game_dir = NULL;
++#ifndef __EMSCRIPTEN__
++    char sibling_game[1024];
++#endif
+     const char *mod_dir = NULL;
+     const char *test_script = NULL;
+     const char *capture_sheet = NULL;
+@@ -336,6 +398,20 @@
+         }
+     }
+ 
++#ifndef __EMSCRIPTEN__
++    if (!game_dir && strcmp(repo_root, ".") == 0) {
++        const char *base = SDL_GetBasePath();
++        char manifest[1024];
++        SDL_PathInfo info;
++        if (base && snprintf(manifest, sizeof(manifest), "%sgame/game.json", base) < (int)sizeof(manifest) &&
++            SDL_GetPathInfo(manifest, &info) && info.type == SDL_PATHTYPE_FILE) {
++            snprintf(sibling_game, sizeof(sibling_game), "%sgame", base);
++            game_dir = sibling_game;
++            repo_root = base;
++        }
++    }
++#endif
++
+     if (gen_stubs) {
+         return eng_lua_write_api_stubs(gen_stubs) ? 0 : 1;
+     }
+--- a/src/eng_asset.c
++++ b/src/eng_asset.c
+@@ -1,5 +1,6 @@
+ #include "engine/eng_asset.h"
+ #include "engine/eng_log.h"
++#include "engine/eng_voxel.h"
+ 
+ #include "cgltf.h"
+ #include "stb_image.h"
+@@ -507,6 +508,20 @@
+     const char *ext = strrchr(vpath, '.');
+     if (ext && strcmp(ext, ".obj") == 0) {
+         ok = eng_mesh_parse_obj(&md, (const char *)raw);
++    } else if (ext && strcmp(ext, ".vox") == 0) {
++        eng_mesh_data_init(&md);
++        eng_voxel_chunk_t *chunk = malloc(sizeof(*chunk));
++        if (chunk) {
++            ok = eng_voxel_load_vox(chunk, raw, sz) && eng_voxel_build_mesh(chunk, &md);
++            free(chunk);
++        }
++        if (ok) {
++            for (size_t i = 0; i < md.vert_count; ++i) {
++                md.verts[i].pos[0] *= 0.1f;
++                md.verts[i].pos[1] *= 0.1f;
++                md.verts[i].pos[2] *= 0.1f;
++            }
++        }
+     } else {
+         ok = eng_mesh_parse_gltf(&md, raw, sz);
+     }
+--- a/.agents/skills/engine-conformity-check/scripts/check_conformity.py
++++ b/.agents/skills/engine-conformity-check/scripts/check_conformity.py
+@@ -248,7 +248,8 @@
+         return findings
+ 
+     meta = json.load(open(gjson_p, encoding="utf-8"))
+-    raw = open(main_p, encoding="utf-8").read()
++    scripts = sorted(glob.glob(os.path.join(gdir, "scripts", "**", "*.lua"), recursive=True))
++    raw = "\n".join(open(path, encoding="utf-8").read() for path in scripts)
+     code = strip_lua_comments(raw)
+     lines = raw.splitlines()
+ 
+--- a/src/eng_xr.c
++++ b/src/eng_xr.c
+@@ -118,15 +118,15 @@
+     }
+ 
+     if (inp) {
+-        /* Left thumbstick -> locomotion; Right trigger / A button -> fire / jump */
+-        if (xr->hands[0].pose.tracked) {
+-            eng_input_inject_axis(inp, "move_x", xr->hands[0].thumbstick.x);
+-            eng_input_inject_axis(inp, "move_y", xr->hands[0].thumbstick.y);
+-        }
+-        if (xr->hands[1].pose.tracked) {
+-            eng_input_inject_action(inp, "fire", xr->hands[1].trigger > 0.5f);
+-            eng_input_inject_action(inp, "jump", (xr->hands[1].button_mask & 1u) != 0);
+-        }
++        const eng_xr_hand_t *left = &xr->hands[0], *right = &xr->hands[1];
++        eng_input_inject_axis(inp, "move_x", left->pose.tracked ? left->thumbstick.x : 0.0f);
++        eng_input_inject_axis(inp, "move_y", left->pose.tracked ? -left->thumbstick.y : 0.0f);
++        eng_input_inject_axis(inp, "aim_x", right->pose.tracked ? right->thumbstick.x : 0.0f);
++        eng_input_inject_axis(inp, "aim_y", right->pose.tracked ? -right->thumbstick.y : 0.0f);
++        eng_input_inject_action(inp, "cast", left->pose.tracked && left->trigger > 0.5f);
++        eng_input_inject_action(inp, "interact", left->pose.tracked && ((left->button_mask & 1u) || left->grip > 0.5f));
++        eng_input_inject_action(inp, "fire", right->pose.tracked && right->trigger > 0.5f);
++        eng_input_inject_action(inp, "jump", right->pose.tracked && ((right->button_mask & 1u) || right->grip > 0.5f));
+     }
+ }
+ 

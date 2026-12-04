@@ -1,0 +1,11 @@
+engine/build/
+/build*/
+/dist/
+/dist-*/
+/saves/
+/game/saves/
+/game/user_saves/
+/captures/
+*.engsave
+*.gcda
+*.pyc

@@ -1,0 +1,13 @@
+{
+  "id": "massive",
+  "title": "Massive",
+  "description": "A farm burns. Four chapters follow, from the raiders at the ford to the creatures beyond the gate.",
+  "genre": "action dungeon crawler",
+  "primitives": ["mesh", "sprite", "voxel", "particles", "sdf_text"],
+  "engine_version": "0.2.0",
+  "entry_script": "scripts/main.lua",
+  "pipeline": "forward",
+  "touch_preset": "dual_stick",
+  "xr_mode": "diorama",
+  "default_locale": "en"
+}

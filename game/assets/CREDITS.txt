@@ -1,0 +1,9 @@
+Massive — art and audio
+
+The original Massive textures, sprite atlas, models, voxel parts, sound effects and game captures are licensed under Creative Commons Attribution 4.0 International.
+
+Creator and attribution: Massive contributors, stbange/massive
+Source: https://github.com/stbange/massive
+License: https://creativecommons.org/licenses/by/4.0/
+
+The stbange/engine runtime and its bundled third-party components carry their own notices. See ENGINE_LICENSE and ENGINE_THIRD_PARTY_NOTICES.md in the distribution.

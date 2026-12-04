@@ -1,0 +1,150 @@
+name: Build, test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: massive-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verification:
+    name: OpenSpec, coverage and campaign tests
+    runs-on: ubuntu-24.04
+    env:
+      OPENSPEC_TELEMETRY: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ninja-build lcov gcovr xvfb xauth lua5.1 \
+            libgl-dev libegl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxkbcommon-dev libasound2-dev libpulse-dev libluajit-5.1-dev
+          npm install -g @fission-ai/openspec@2.3.0 --no-audit --no-fund
+      - name: Validate OpenSpec and Lua unit coverage
+        run: |
+          openspec validate --all --strict
+          python3 tests/coverage_lua.py
+      - name: Verify the pinned upstream engine
+        run: |
+          cmake -S engine -B build-upstream -G Ninja -DENG_ENABLE_COVERAGE=ON -DSDL_WAYLAND=OFF
+          cmake --build build-upstream --parallel 4
+          xvfb-run -a ctest --test-dir build-upstream --output-on-failure
+          python3 engine/tests/check_coverage.py build-upstream
+      - name: Build and verify Massive
+        run: |
+          python3 tools/prepare_engine.py
+          cmake -S build-engine -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DENG_BUILD_TESTS=OFF -DSDL_WAYLAND=OFF \
+            -DFETCHCONTENT_SOURCE_DIR_SDL3="$PWD/build-upstream/_deps/sdl3-src" \
+            -DFETCHCONTENT_SOURCE_DIR_SDL3_NET="$PWD/build-upstream/_deps/sdl3_net-src" \
+            -DFETCHCONTENT_SOURCE_DIR_BEARSSL="$PWD/build-upstream/_deps/bearssl-src"
+          cmake --build build-native --parallel 4
+          python3 build-engine/.agents/skills/engine-conformity-check/scripts/check_conformity.py --strict game
+          python3 tests/run_game.py build-native/engine
+          mkdir -p build-c-unit
+          cc -std=c11 -O0 --coverage -I build-engine/include -I build-upstream/_deps/sdl3-src/include \
+            tests/test_view.c native/massive_view.c engine/src/eng_math.c -lm -o build-c-unit/test_view
+          build-c-unit/test_view
+          gcovr --root . --filter native/massive_view.c --fail-under-line 95 build-c-unit
+
+  native:
+    name: Native package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgl-dev libegl-dev libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev \
+            libasound2-dev libpulse-dev
+      - name: Configure and build
+        shell: bash
+        run: |
+          python3 tools/prepare_engine.py
+          cmake -S build-engine -B build-native -DCMAKE_BUILD_TYPE=Release -DENG_BUILD_TESTS=OFF -DSDL_WAYLAND=OFF
+          cmake --build build-native --config Release --parallel 4
+      - name: Package external game data and run a test
+        shell: bash
+        run: |
+          runner=build-native/engine
+          if [ "$RUNNER_OS" = Windows ]; then runner=build-native/Release/engine.exe; fi
+          python3 tests/run_game.py "$runner" --quick
+          python3 tools/package.py --runner "$runner" --out dist-native
+          if [ "$RUNNER_OS" = Windows ]; then executable=dist-native/massive.exe; else executable=dist-native/massive; fi
+          "$executable" --headless --max-frames 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: massive-${{ runner.os }}-${{ runner.arch }}
+          path: dist-native
+          if-no-files-found: error
+
+  web:
+    name: WebAssembly and browser test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '4.0.23'
+      - name: Build and test the Pages bundle
+        run: |
+          python3 tools/prepare_engine.py
+          emcmake cmake -S build-engine -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel 4
+          python3 tools/package.py --runner build-web --web --out dist
+          python3 -m pip install playwright==1.56.0
+          python3 -m playwright install --with-deps chromium
+          python3 tests/test_web.py dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy and verify GitHub Pages
+    if: github.ref == 'refs/heads/main'
+    needs: [verification, native, web]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Verify live build files
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 4 "${PAGE_URL%/}/" -o index.html
+          grep -F '<title>Massive</title>' index.html
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 4 "${PAGE_URL%/}/manifest.json" -o manifest.json
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 4 "${PAGE_URL%/}/engine.wasm" -o engine.wasm
+          python3 -c "from pathlib import Path; import json; assert Path('engine.wasm').read_bytes()[:4] == b'\\x00asm'; assert 'games/massive/scripts/main.lua' in json.loads(Path('manifest.json').read_text())['files']"

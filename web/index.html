@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101513">
+  <meta name="description" content="Massive is a retro 3D dungeon crawler. Pursue the raiders who burned your farm and build power through practice.">
+  <title>Massive</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="massive.css">
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <a class="wordmark" href="./" aria-label="Massive home"><span class="sigil" aria-hidden="true"></span> MASSIVE</a>
+      <nav aria-label="Game tools">
+        <button id="new-seed" type="button" hidden>New seed</button>
+        <button id="touch-toggle" type="button" aria-pressed="false" hidden>Touch</button>
+        <button id="xr" type="button" hidden>Enter VR</button>
+        <button id="fullscreen" type="button" hidden>Fullscreen</button>
+      </nav>
+    </header>
+    <section class="theater" id="theater" aria-label="Massive game">
+      <canvas id="canvas" tabindex="0" aria-label="Game field"></canvas>
+      <div id="entrance" class="entrance">
+        <div class="entrance-copy">
+          <h1>The Toll Road</h1>
+          <p>They came for the farm. Follow their tracks across the ford.</p>
+          <button type="button" class="play" id="play" disabled>Begin journey <span aria-hidden="true">↗</span></button>
+          <p id="status" role="status">Preparing the game…</p>
+        </div>
+      </div>
+      <p id="feedback" class="feedback" role="status" hidden></p>
+      <div id="touch" aria-label="Touch controls" hidden>
+        <div id="move-stick" class="stick" role="group" aria-label="Movement joystick"><span></span><b>MOVE</b></div>
+        <div id="aim-stick" class="stick" role="group" aria-label="Aim joystick"><span></span><b>AIM</b></div>
+        <div class="actions">
+          <button data-action="fire" type="button">Sword</button>
+          <button data-action="cast" type="button">Spell</button>
+          <button data-action="jump" type="button">Dodge</button>
+          <button data-action="interact" type="button">Use</button>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <ul class="controls" aria-label="Keyboard and mouse controls">
+        <li><kbd>WASD</kbd> Move</li><li><kbd>Mouse</kbd> Aim</li><li><kbd>LMB</kbd> Sword</li>
+        <li><kbd>Q</kbd> Spell</li><li><kbd>Space</kbd> Dodge</li><li><kbd>E</kbd> Interact</li>
+      </ul>
+      <a href="credits.txt">Credits</a>
+    </footer>
+  </main>
+  <script src="massive.js"></script>
+  <script src="engine.js" async></script>
+</body>
+</html>

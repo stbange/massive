@@ -1,0 +1,21 @@
+## Context
+
+The pinned engine supplies C11, SDL3, OpenGL/WebGL2, Lua 5.1, collision, seeded randomness, voxel meshing, sprites, and WebXR. Its flat view is perspective. Its native Lua coverage hook reports only engine library scripts. Massive needs a flat orthographic camera and independently instrumented first-party Lua tests.
+
+## Goals / Non-Goals
+
+Deliver a four-chapter offline campaign, opening variations with consequences, action combat that gains reach and power with practice, and a single presentation that adapts to mouse, gamepad, touch and XR.
+
+## Decisions
+
+- Use −45 degrees of yaw and approximately 48 degrees of downward pitch. Ease the orthographic vertical span between 46, 54, 64 and 76 meters as campaign and mastery tiers rise. The road recedes toward the upper left. Use cool slate, desaturated materials and warm firelight. XR uses the headset's stereo projections on a seated diorama rig. Native and browser world aiming share the camera transform.
+- Compose each chapter from a seeded outdoor approach and a connected keep or vault, with an authored progression spine, generated route details and authored encounter patterns. The chapter-one choice changes the crossing in chapter two and the resolution later in the campaign.
+- Persist seed, chapter, area, practice and quest flags at boundaries and checkpoints. Version the payload and validate it before restoring. Recreate local encounters on defeat.
+- Run an engine-pinned build prepared in a disposable directory. Gameplay, level palettes, enemy definitions, sprite atlases, model files and audio live beside the runner. The browser fetches these files through a relative manifest and restores checkpoints from IndexedDB.
+- Validate combat, generation and save logic with Lua 5.1 unit line instrumentation. Exercise C projection and picking with a native test. Run upstream coverage independently and play the campaign with injected engine actions.
+
+## Risks / Trade-offs
+
+- A far view reduces character pixels. Raise contrast through readable silhouettes, persistent ground marks, distinct attack shapes and native-resolution UI. Verify on desktop and a mobile viewport.
+- Renderer depth linearization differs in orthographic projection. Keep the existing perspective behavior for XR and test water, shadows and smoke in a rendered scene.
+- Physical-device frame targets depend on the laptop, phone and headset selected for acceptance. Software rendering verifies the pipeline and visuals.
