@@ -14,5 +14,5 @@
 
 - [x] 3.1 Pass the first-party C and Lua unit gates, engine conformity and automated campaign tests.
 - [x] 3.2 Package native and web builds with external content, attribution, touch and WebXR.
-- [ ] 3.3 Publish from `main` to GitHub Pages and verify the live game.
+- [x] 3.3 Publish from `main` to GitHub Pages and verify the live game.
 - [ ] 3.4 Verify physical touch and XR comfort and measure performance on reference hardware.
