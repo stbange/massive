@@ -80,6 +80,31 @@ function M.aim(p, combat, mx, mz)
     if mx*mx+mz*mz > .01 and not p.last_aim then return combat.direction(mx,mz) end
 end
 
+local function sprite_height(kind)
+    return kind == "imp" and 1.85 or 2.45
+end
+
+function M.touch_target(w, px, py, forced)
+    local target, best = nil, 1
+    for _, e in ipairs(w.enemies) do
+        if e.hp > 0 then
+            local h = e.def.size or sprite_height(e.def.sprite)
+            local x, y, scale = eng.camera.project(e.x, h*.46, e.z)
+            if x then
+                local rx = math.max(17, scale*(e.def.size and h*.48 or 1.08) + 4)
+                local ry = math.max(17, scale*h*.47 + 4)
+                local score = ((px-x)/rx)^2 + ((py-y)/ry)^2
+                if score < best then target, best = e, score end
+            end
+        end
+    end
+    if target then return {x=target.x, z=target.z, target=target} end
+    if forced then
+        local x, z = eng.camera.ground_at(px, py, .04)
+        if x then return {x=x, z=z} end
+    end
+end
+
 local function actor(w, e, kind)
     local hero = kind == "hero"
     local row = 0
@@ -96,8 +121,7 @@ local function actor(w, e, kind)
     local index = (atlas[kind] or atlas.raider)*11+row
     local red = e.hurt > 0 and 1.45 or 1
     local cool = e.hurt > 0 and .60 or 1
-    local h = kind == "imp" and 1.85 or 2.45
-    eng.render.draw_sprite(e.x,.035,e.z,2.15,h,w.assets.tex.actors,red,cool,cool,0,false,
+    eng.render.draw_sprite(e.x,.035,e.z,2.15,sprite_height(kind),w.assets.tex.actors,red,cool,cool,0,false,
         {0,index/77,1,(index+1)/77}, math.atan2(-e.ax,-e.az)+math.pi)
 end
 

@@ -46,10 +46,13 @@ footer a { color: #c9b991; text-underline-offset: 3px; white-space: nowrap; }
 .stick span { width: 41%; aspect-ratio: 1; border: 1px solid #948c6f; background: #625a43; border-radius: 50%; }
 .stick b { position: absolute; bottom: 8%; font-size: 9px; color: #ddd4b9; letter-spacing: .12em; }
 #move-stick { left: max(14px, env(safe-area-inset-left)); }
-#aim-stick { right: max(14px, env(safe-area-inset-right)); }
-.actions { position: absolute; bottom: max(17px, env(safe-area-inset-bottom)); right: clamp(105px, 20vw, 146px); display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+.actions { position: absolute; bottom: max(17px, env(safe-area-inset-bottom)); right: max(14px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+#attack-hint { position: absolute; bottom: 100%; right: 0; width: max-content; margin: 0 0 7px; padding: 5px 8px; color: var(--ink); background: #111813eb; font-size: 12px; }
 .actions button { min-width: 46px; min-height: 44px; padding: 4px 8px; background: #17231de0; border-color: #a9a185; }
-.actions button.pressed { color: #151a16; background: #f1c98a; }
+.actions button[aria-pressed="true"] { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); }
+.actions button[data-armed], .actions button.pressed { color: #151a16; background: #f1c98a; }
+body[data-touch] footer .controls { display: none; }
+body[data-touch] footer { justify-content: end; }
 @media (max-width: 640px) {
   main { padding-inline: 10px; }
   .masthead { min-height: 57px; }
@@ -60,8 +63,6 @@ footer a { color: #c9b991; text-underline-offset: 3px; white-space: nowrap; }
   .theater { height: calc(100dvh - 98px); }
   .entrance { background-position: 54% 48%; }
   footer { min-height: 41px; }
-  body[data-touch] footer .controls { display: none; }
-  body[data-touch] footer { justify-content: end; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .masthead { min-height: 42px; padding: 3px 0; }

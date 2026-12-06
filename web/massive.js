@@ -13,6 +13,10 @@ let xrSession = null;
 let feedbackTimer;
 const held = new Map();
 const stickResets = [];
+const attackButtons = document.querySelectorAll('[data-attack]');
+let primaryAttack = 'sword';
+let groundAttackArmed = false;
+let fieldPointer = null;
 
 function feedback(message) {
   el('feedback').textContent = message;
@@ -33,6 +37,15 @@ function action(name, down) {
   if (running) Module.ccall('eng_web_inject_action', null, ['string', 'number'], [name, Number(down)]);
 }
 
+function updateAttackControls() {
+  for (const button of attackButtons) {
+    const selected = primaryAttack === button.dataset.attack;
+    button.setAttribute('aria-pressed', selected);
+    button.toggleAttribute('data-armed', selected && groundAttackArmed);
+  }
+  el('attack-hint').textContent = groundAttackArmed ? 'Tap an enemy or the ground' : 'Tap an enemy';
+}
+
 function releaseAll() {
   for (const [button] of held) {
     action(button.dataset.action, false);
@@ -40,15 +53,21 @@ function releaseAll() {
   }
   held.clear();
   stickResets.forEach((reset) => reset());
+  fieldPointer = null;
+  if (groundAttackArmed) {
+    groundAttackArmed = false;
+    updateAttackControls();
+  }
 }
 
 function setTouch(value) {
   touch = value;
+  const active = running && touch && !xrSession;
   document.body.toggleAttribute('data-touch', touch);
-  el('touch').hidden = !(running && touch) || xrSession !== null;
+  el('touch').hidden = !active;
   el('touch-toggle').setAttribute('aria-pressed', touch);
-  if (running) Module._eng_web_set_touch_active(Number(touch));
-  if (!touch) releaseAll();
+  if (running) Module._eng_web_set_touch_active(Number(active));
+  if (!active) releaseAll();
 }
 
 function joystick(node, move) {
@@ -86,7 +105,45 @@ function joystick(node, move) {
 
 function bindTouch() {
   joystick(el('move-stick'), (x, y) => Module._eng_web_set_touch_stick(x, y));
-  joystick(el('aim-stick'), (x, y) => Module._eng_web_set_aim_stick(x, y));
+  for (const button of attackButtons) {
+    button.addEventListener('click', () => {
+      primaryAttack = button.dataset.attack;
+      groundAttackArmed = true;
+      updateAttackControls();
+    });
+  }
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!running || !touch || xrSession || fieldPointer || event.button !== 0) return;
+    event.preventDefault();
+    fieldPointer = {id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  function moved(event) {
+    return Math.hypot(event.clientX - fieldPointer.x, event.clientY - fieldPointer.y) > 12;
+  }
+  canvas.addEventListener('pointermove', (event) => {
+    if (fieldPointer?.id === event.pointerId && moved(event)) fieldPointer.dragged = true;
+  });
+  canvas.addEventListener('pointerup', (event) => {
+    if (fieldPointer?.id !== event.pointerId) return;
+    const tapped = !fieldPointer.dragged && !moved(event);
+    fieldPointer = null;
+    if (!tapped) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = 2 * (event.clientX - rect.left) / rect.width - 1;
+    const y = 1 - 2 * (event.clientY - rect.top) / rect.height;
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) return;
+    Module._eng_web_attack_tap(x, y, Number(primaryAttack === 'spell'), Number(groundAttackArmed));
+    if (groundAttackArmed) {
+      groundAttackArmed = false;
+      updateAttackControls();
+    }
+  });
+  for (const name of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(name, (event) => {
+      if (fieldPointer?.id === event.pointerId) fieldPointer = null;
+    });
+  }
   document.querySelectorAll('[data-action]').forEach((button) => {
     button.addEventListener('pointerdown', (event) => {
       if (held.has(button)) return;
@@ -130,7 +187,6 @@ async function enterXR() {
     const head = Module._malloc(7 * 4), eyes = Module._malloc(64 * 4);
     const viewports = Module._malloc(8 * 4), hands = Module._malloc(24 * 4);
     const handData = new Float32Array(24);
-    releaseAll();
     xrSession = session;
     setTouch(touch);
     button.textContent = 'Exit VR';

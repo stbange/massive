@@ -37,3 +37,20 @@ bool eng_camera_ground(const eng_camera_t *cam, float aspect, float nx, float ny
     *point = eng_v3_add(start, eng_v3_scale(forward, length));
     return true;
 }
+
+bool eng_camera_project(const eng_camera_t *cam, float aspect, eng_vec3_t point,
+                        eng_vec2_t *ndc, float *vertical_scale) {
+    if (cam->orthographic_height <= 0.0f) return false;
+    eng_mat4_t projection = eng_camera_projection(cam, aspect);
+    eng_vec3_t delta = eng_v3_sub(point, cam->pos);
+    eng_vec3_t back = eng_quat_rotate_v3(cam->rot, eng_v3(0, 0, 1));
+    float depth = projection.m[10] * eng_v3_dot(back, delta) + projection.m[14];
+    if (fabsf(depth) > 1.0f) return false;
+
+    eng_vec3_t right = eng_quat_rotate_v3(cam->rot, eng_v3(1, 0, 0));
+    eng_vec3_t up = eng_quat_rotate_v3(cam->rot, eng_v3(0, 1, 0));
+    ndc->x = projection.m[0] * eng_v3_dot(right, delta);
+    ndc->y = projection.m[5] * eng_v3_dot(up, delta);
+    *vertical_scale = projection.m[5];
+    return true;
+}

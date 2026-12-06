@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Immediate action combat
-The game SHALL expose independent movement and aim, a sword, a spell, a dodge and interaction through shared engine actions.
+The game SHALL expose movement, a sword, a spell, a dodge and interaction through shared engine actions. Mouse, gamepad and XR controls SHALL provide independent aim. Mobile web taps SHALL determine the attack direction automatically.
 
 #### Scenario: An enemy commits to a strike
 - **WHEN** a hero is in range of an enemy's active hit and fails to evade it

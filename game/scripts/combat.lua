@@ -101,13 +101,21 @@ function M.step_hero(p, input, dt, world)
         local move = M.technique(kind, p[kind])
         if p.focus >= move.cost then
             p.focus, p.wait = p.focus - move.cost, move.total
-            p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind}
+            p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind, tap=input.tap}
         end
     end
-    if p.attack then
-        p.attack.timer = p.attack.timer - dt
-        if p.attack.timer <= 0 then
-            local attack = p.attack
+    local attack = p.attack
+    if attack then
+        if attack.tap then
+            local tap = attack.tap
+            local target = tap.target and tap.target.hp > 0 and tap.target or tap
+            local ax, az, distance = M.direction(target.x-p.x, target.z-p.z)
+            if distance > 0 then
+                attack.x, attack.z, p.ax, p.az = ax, az, ax, az
+            end
+        end
+        attack.timer = attack.timer - dt
+        if attack.timer <= 0 then
             p.attack = nil
             attack.hits = M.hit_enemies(p, attack, world.enemies, world.visible)
             world.signal(attack.kind, p, attack)

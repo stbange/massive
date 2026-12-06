@@ -4,6 +4,7 @@ local sprites, lines = 0, {}
 local canvas_width = 1280
 local entity_id = 0
 local axis_x, axis_y, mouse_x, mouse_z, wall_hit, refuse_save
+local touch, tap, project_point, ground_point
 local function nothing() end
 local function entity()
     entity_id = entity_id + 1
@@ -30,7 +31,9 @@ eng = {
     asset = services({load_texture=entity, load_mesh=entity, box=entity, cylinder=entity}),
     audio = services({load=entity}),
     scene = services({spawn=entity}),
-    camera = services({width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end}),
+    camera = services({width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end,
+        project=function(...) if project_point then return project_point(...) end end,
+        ground_at=function(...) if ground_point then return ground_point(...) end end}),
     render = services({add_light=entity, draw_sprite=function() sprites=sprites+1 end,
         draw_text=function(text) lines[#lines+1]=text end}),
     fx = services({spawn=entity}), particles = services(),
@@ -39,6 +42,7 @@ eng = {
     input = {pressed=function(a) return presses[a] == true end,
         down=function(a) return held[a] == true end,
         axis2d=function() return axis_x or 0, axis_y or 0 end,
+        attack_tap=function() if tap then return touch, unpack(tap) end return touch end,
         aim_axis=function() return axis_x or 0, axis_y or 0 end},
     save = {write=write,read=read},
 }
@@ -189,6 +193,41 @@ draw()
 assert(#lines-previous==4 and lines[#lines]:match('SPELL 1'))
 canvas_width=1280
 local S=game.state
+
+-- Empty taps ignore mouse actions. A sword tap tracks its moving target, and
+-- an armed spell uses the chosen ground point once while leaving mastery intact.
+do
+    local w,h=S.world,S.hero
+    local e=rules.enemy(1,definition.enemies.raider,h.x+1.6,h.z,false)
+    e.room,e.phase,e.timer=1,'recover',60
+    w.enemies={e}
+    local attacks={}
+    w.signal=function(_,_,attack) attacks[#attacks+1]=attack end
+    project_point=function(x,_,z) return 80+(x-h.x)*20,90+(z-h.z)*20,10 end
+    ground_point=function(x) if x==200 then return h.x-6,h.z end end
+    touch,held.fire,tap=true,true,{200,90,false,false}
+    update(.02)
+    assert(not h.attack and #attacks==0)
+    tap={112,90,false,false}
+    update(.02)
+    assert(h.attack and h.ax>.99)
+    e.x,e.z,tap=h.x,h.z-2,nil
+    update(.13)
+    assert(#attacks==1 and attacks[1].hits==1 and attacks[1].z<-.99 and h.sword==1)
+    update(.50)
+    assert(#attacks==1 and not h.attack)
+    held.fire,tap=false,{199,90,true,true}
+    update(.02)
+    assert(not h.attack)
+    tap={200,90,true,true}
+    update(.20)
+    assert(#attacks==2 and attacks[2].hits==0 and attacks[2].x<-.99 and h.focus<68 and h.spell==0)
+    tap=nil
+    update(.80)
+    assert(#attacks==2 and not h.attack)
+    touch,project_point,ground_point=nil,nil,nil
+end
+
 local function open(chapter,area,choice)
     c=story.new(42)
     c.chapter,c.area,c.choice,c.revision=chapter,area,choice,2

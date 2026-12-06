@@ -138,9 +138,20 @@ function update(dt)
     end
     local mx, my = eng.input.axis2d("left","right","down","up")
     local dx,dz = combat.screen(mx,my)
-    local ax,az,direct,tx,tz = presentation.aim(p,combat,dx,dz)
-    combat.step_hero(p, {mx=dx,mz=dz,ax=ax,az=az,direct=direct==true,
-        cast=eng.input.down("cast"),sword=eng.input.down("fire"),dodge=eng.input.pressed("jump")},dt,w)
+    local input = {mx=dx,mz=dz,dodge=eng.input.pressed("jump")}
+    local tx, tz
+    local touch, px, py, spell, forced = eng.input.attack_tap()
+    if touch then
+        p.last_aim = false
+        if px then
+            input.tap = presentation.touch_target(w,px,py,forced)
+            if input.tap then input.cast, input.sword = spell, not spell end
+        end
+    else
+        input.ax,input.az,input.direct,tx,tz = presentation.aim(p,combat,dx,dz)
+        input.cast,input.sword = eng.input.down("cast"),eng.input.down("fire")
+    end
+    combat.step_hero(p,input,dt,w)
     for _, e in ipairs(w.enemies) do
         if e.room <= S.wave or distance2(e.x,e.z,p.x,p.z) < 49 then combat.step_enemy(e,p,dt,w) end
     end

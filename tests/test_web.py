@@ -47,6 +47,50 @@ XR_FIXTURE = """
 })();
 """
 
+TOUCH_FIXTURE = """
+local live_init, live_update = init, update
+local target, taps, attacks, ready = nil, 0, 0, -1
+local function trace(message)
+    eng.log.info("MASSIVE_MOBILE " .. message)
+end
+
+function init()
+    live_init()
+    local s = game.state
+    target = s.world.enemies[1]
+    target.x, target.z = s.hero.x+2, s.hero.z
+    target.phase, target.timer = "recover", 90
+    s.world.enemies = {target}
+    local signal = s.world.signal
+    s.world.signal = function(kind, p, a)
+        signal(kind,p,a)
+        if a and p == s.hero then
+            attacks = attacks + 1
+            trace(string.format("attack %d %s %d",attacks,kind,a.hits))
+        end
+    end
+end
+
+function update(dt)
+    local _, x = eng.input.attack_tap()
+    live_update(dt)
+    local p = game.state.hero
+    if x then
+        taps = taps + 1
+        trace(string.format("tap %d %s",taps,p.attack and p.attack.kind or (p.evade > 0 and "dodge" or "idle")))
+    end
+    if ready < 0 then
+        local ex, ey = eng.camera.project(target.x,2.45*.46,target.z)
+        local gx, gy = eng.camera.project(p.x-5,.04,p.z)
+        trace(string.format("points %.2f %.2f %.2f %.2f",ex,ey,gx,gy))
+    end
+    if p.wait == 0 and ready ~= attacks then
+        ready = attacks
+        trace("ready " .. ready)
+    end
+end
+"""
+
 
 class QuietServer(SimpleHTTPRequestHandler):
     def log_message(self, *_):
@@ -96,10 +140,56 @@ def test(browser, url, screenshots):
     desktop.close()
 
     phone = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+    def install_touch_fixture(route):
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text() + '\n' + TOUCH_FIXTURE)
+    phone.route('**/games/massive/scripts/main.lua', install_touch_fixture)
+    phone.add_init_script("""(() => {
+      window.mobileTrace = [];
+      const warn = console.warn;
+      console.warn = (...args) => {
+        const trace = String(args[0]).split('MASSIVE_MOBILE ')[1];
+        if (trace) window.mobileTrace.push(trace);
+        warn.apply(console, args);
+      };
+    })();""")
     start(phone, url, errors)
     expect(phone.locator('#touch')).to_be_visible()
+    expect(phone.get_by_role('group', name='Aim joystick')).to_have_count(0)
     for name in ('Sword', 'Spell', 'Dodge', 'Use'):
         expect(phone.get_by_role('button', name=name, exact=True)).to_be_visible()
+    sword = phone.get_by_role('button', name='Sword', exact=True)
+    spell = phone.get_by_role('button', name='Spell', exact=True)
+    hint = phone.locator('#attack-hint')
+    expect(sword).to_have_attribute('aria-pressed', 'true')
+    expect(hint).to_have_text('Tap an enemy')
+
+    def wait_mobile(line):
+        phone.wait_for_function('line => window.mobileTrace.includes(line)', arg=line)
+
+    wait_mobile('ready 0')
+    points = phone.evaluate("window.mobileTrace.find(line => line.startsWith('points '))")
+    ex, ey, gx, gy = map(float, points.split()[1:])
+    field = phone.locator('#canvas').bounding_box()
+    fx, fy = field['x'], field['y']
+    phone.touchscreen.tap(fx + .82 * field['width'], fy + .78 * field['height'])
+    wait_mobile('tap 1 idle')
+    phone.touchscreen.tap(fx + ex, fy + ey)
+    wait_mobile('attack 1 sword 1')
+    wait_mobile('ready 1')
+
+    spell.tap()
+    expect(spell).to_have_attribute('aria-pressed', 'true')
+    expect(hint).to_have_text('Tap an enemy or the ground')
+    phone.touchscreen.tap(fx + gx, fy + gy)
+    expect(hint).to_have_text('Tap an enemy')
+    wait_mobile('attack 2 spell 0')
+    wait_mobile('ready 2')
+    phone.touchscreen.tap(fx + gx, fy + gy)
+    wait_mobile('tap 4 idle')
+    phone.touchscreen.tap(fx + ex, fy + ey)
+    wait_mobile('attack 3 spell 1')
+
     phone.evaluate("""() => {
       window.motion = [];
       const move = Module._eng_web_set_touch_stick;
@@ -113,12 +203,11 @@ def test(browser, url, screenshots):
     phone.wait_for_function('window.motion.some(([x,y]) => x > 0.1 && y > 0.1)')
     cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
     phone.wait_for_function('window.motion.at(-1).every(v => v === 0)')
-    phone.get_by_role('button', name='Spell').tap()
     if screenshots:
         phone.screenshot(path=screenshots / 'phone.png')
     phone.close()
     assert not errors, errors
-    print('Chromium WebGL2, simulated XR stereo and return, mobile touch, and IndexedDB restore passed')
+    print('Chromium WebGL2, simulated XR, mobile target and ground attacks, and IndexedDB restore passed')
 
 
 def main():

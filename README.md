@@ -14,7 +14,7 @@ A four-chapter retro 3D action dungeon crawler. Pursue the raiders who struck yo
 | Dodge | Space or Shift | South face button | Right grip or primary face button |
 | Interact | E | East face button | Left grip or primary face button |
 
-Touch devices show two sticks and four action buttons automatically. In the first chapter, interact at an exit after clearing the area. At the tollhouse, choose the left or right objective marker to decide where the pursuit leads. Checkpoints save at area transitions. Press R twice or use **New seed** twice to begin a different campaign.
+On mobile web, use the movement stick and tap an enemy to attack with the selected Sword or Spell. Sword is selected at the start. Tap an attack button and then the ground to use that attack once in that direction. In the first chapter, interact at an exit after clearing the area. At the tollhouse, choose the left or right objective marker to decide where the pursuit leads. Checkpoints save at area transitions. Press R twice or use **New seed** twice to begin a different campaign.
 
 ## Native and web builds
 

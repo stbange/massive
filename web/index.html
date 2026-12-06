@@ -33,10 +33,10 @@
       <p id="feedback" class="feedback" role="status" hidden></p>
       <div id="touch" aria-label="Touch controls" hidden>
         <div id="move-stick" class="stick" role="group" aria-label="Movement joystick"><span></span><b>MOVE</b></div>
-        <div id="aim-stick" class="stick" role="group" aria-label="Aim joystick"><span></span><b>AIM</b></div>
         <div class="actions">
-          <button data-action="fire" type="button">Sword</button>
-          <button data-action="cast" type="button">Spell</button>
+          <p id="attack-hint" role="status">Tap an enemy</p>
+          <button data-attack="sword" type="button" aria-pressed="true">Sword</button>
+          <button data-attack="spell" type="button" aria-pressed="false">Spell</button>
           <button data-action="jump" type="button">Dodge</button>
           <button data-action="interact" type="button">Use</button>
         </div>
