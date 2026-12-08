@@ -3,6 +3,7 @@ local marks, saves, presses, held = {}, {}, {}, {}
 local sprites, lines = 0, {}
 local canvas_width = 1280
 local entity_id = 0
+local nodes,voxel_count={},0
 local axis_x, axis_y, mouse_x, mouse_z, wall_hit, refuse_save
 local touch, tap, project_point, ground_point
 local function nothing() end
@@ -28,15 +29,21 @@ local function read(slot) return saves[slot] end
 
 eng = {
     mod = {include=include}, gen = {seed_derive=derive}, xr = services(),
-    asset = services({load_texture=entity, load_mesh=entity, box=entity, cylinder=entity}),
+    asset = services({load_texture=entity, load_mesh=entity, box=entity, cylinder=entity,
+        voxel_ascii=function(_,_,_,_,_,slot)
+            if slot==0 then voxel_count=voxel_count+1; slot=voxel_count end
+            return slot,slot
+        end}),
     audio = services({load=entity}),
-    scene = services({spawn=entity}),
+    scene = services({spawn=entity, despawn=function(id) nodes[id]=nil end,
+        set_pos=function(id,x,y,z) nodes[id]={x,y,z} end,
+        get_pos=function(id) return unpack(nodes[id]) end}),
     camera = services({width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end,
         project=function(...) if project_point then return project_point(...) end end,
         ground_at=function(...) if ground_point then return ground_point(...) end end}),
     render = services({add_light=entity, draw_sprite=function() sprites=sprites+1 end,
         draw_text=function(text) lines[#lines+1]=text end}),
-    fx = services({spawn=entity}), particles = services(),
+    fx = services({spawn=entity,skies=assert(loadfile('engine/lua/eng/fx.lua'))().skies}), particles = services(),
     physics = {add_body=entity, slide_move=function(_,x,_,z,dx,dz) return x+dx,z+dz end,
         raycast=function() return wall_hit end},
     input = {pressed=function(a) return presses[a] == true end,
@@ -60,6 +67,19 @@ debug.sethook(mark, 'l')
 local story, rules, definition = include('scripts/campaign.lua'),include('scripts/combat.lua'),include('scripts/content.lua')
 local land, visual = include('scripts/landscape.lua'),include('scripts/presentation.lua')
 
+-- Lighting starts from the visible palette even when a player turns back midway.
+do
+    local w={fires={}}
+    land.atmosphere(w,definition.chapters[1],false,true)
+    land.atmosphere(w,definition.chapters[4],true)
+    land.flicker(w,.75,.75)
+    assert(w.weather.stars==.5 and math.abs(w.weather.fog_density-.014)<.00001)
+    land.atmosphere(w,definition.chapters[1],false)
+    assert(w.weather.stars==.5)
+    land.flicker(w,2.25,1.5)
+    assert(w.weather.stars==0 and w.weather.fog_density==.012)
+end
+
 -- Serializing a checkpoint rejects malformed, impossible and out-of-range data.
 local c = story.new()
 assert(c.seed==42 and story.new(0).seed==1)
@@ -76,8 +96,8 @@ assert(story.load(read).revision==1)
 refuse_save=true
 assert(not story.save(c,write) and c.revision==2)
 refuse_save=false
-c.revision=1000000
-assert(not story.save(c,write) and c.revision==1000000)
+c.revision=4503599627370495
+assert(not story.save(c,write) and c.revision==4503599627370495)
 saves={}
 
 -- Authored routes connect every starting point, room and exit over 1,000 seeds.
@@ -181,6 +201,16 @@ for _, name in ipairs({'archer','brute','demon'}) do
 end
 rules.step_enemy(a,p,1,sim)
 
+do
+    local roamer=rules.enemy(1,definition.enemies.raider,42,0,false)
+    roamer.home_chunk,roamer.x={},23
+    rules.step_enemy(roamer,p,.5,sim)
+    assert(roamer.x>23 and roamer.ax==1 and roamer.phase=='idle')
+    rules.step_enemy(roamer,p,20,sim)
+    rules.step_enemy(roamer,p,.5,sim)
+    assert(roamer.x==roamer.home_x and roamer.z==roamer.home_z)
+end
+
 -- Exercise real entry points against deterministic fake platform services.
 include('scripts/main.lua')
 init()
@@ -247,14 +277,14 @@ for chapter=1,4 do
         mouse_x,mouse_z=h.x,h.z
         update(.04)
         mouse_x,mouse_z=nil,nil
-        for _, e in ipairs(w.enemies) do
+        for _, e in ipairs(w.quest) do
             e.phase,e.timer='wind',.3
             if e.boss then
-                visual.animate(e)
+                visual.animate(e,w)
                 e.phase,e.timer='recover',.3
-                visual.animate(e)
+                visual.animate(e,w)
                 e.phase='idle'
-                visual.animate(e)
+                visual.animate(e,w)
                 e.phase='wind'
             end
         end
@@ -276,7 +306,7 @@ for chapter=1,4 do
         h.attack.kind='spell'
         draw()
         h.attack=nil
-        for _, e in ipairs(w.enemies) do e.phase='recover'; draw(); e.hp=0 end
+        for _, e in ipairs(w.quest) do e.phase='recover'; draw(); e.hp=0 end
         update(.02)
         draw()
         assert(w.alive==0)
@@ -287,9 +317,12 @@ for chapter=1,4 do
         end
         update(.02)
         draw()
+        local exit_x,exit_z=h.x,h.z
         presses.interact=true
         update(.02)
         presses.interact=false
+        assert(S.hero==h and S.world==w and h.x==exit_x and h.z==exit_z,
+            "Claiming a story marker keeps the hero in the same scene and position")
         draw()
         if chapter==4 and area==2 then
             assert(S.journey.victory)
@@ -328,6 +361,42 @@ assert(too_close and not w.visible(0,0,1,0))
 wall_hit=nil
 update(.015)
 draw()
+
+-- Cross a distant diagonal, evict a damaged encounter, retry a failed write and restore the checkpoint.
+local chunks=include('scripts/chunks.lua')
+local stream=include('scripts/stream.lua')
+assert(loadfile('tests/world_layout.lua'))()(chunks)
+do
+    local world,hero=open(1,1,0)
+    local function travel(x,z)
+        hero.x,hero.z=x*chunks.size,z*chunks.size
+        for i=1,9 do update(.02) end
+        assert(world.cx==x and world.cz==z)
+        return world.chunks[chunks.key(x,z)]
+    end
+    local ch=travel(-6,4)
+    local foe=ch.roamers[1]
+    foe.hp=0
+    refuse_save=true
+    world.signal("sword",hero,{hits=1,move=sword.move,x=1,z=0})
+    assert(world.pending[ch.save_key]==1 and not stream.flush(world))
+    travel(-55,74)
+    assert(world.base_x~=0 and world.base_z~=0)
+    refuse_save=false
+    update(5.1)
+    assert(next(world.pending)==nil and saves[ch.save_key]=='1')
+    ch=travel(-6,4)
+    assert(ch.roamers[1].hp==0 and ch.roamers[2].hp>0)
+    local snapshot=assert(story.load(read))
+    assert(snapshot.x==hero.x and snapshot.z==hero.z and snapshot.seed==42)
+    hero.hp=0
+    presses.interact=true
+    update(.02)
+    presses.interact=false
+    assert(S.hero.hp==100 and S.hero.x==snapshot.x and S.hero.z==snapshot.z)
+    assert(S.world.chunks[chunks.key(-6,4)].roamers[1].hp==0)
+    assert(not story.decode("M2:42:1:1:0:0:0:0:4:0:0:1099511627776"))
+end
 
 debug.sethook()
 local output=assert(io.open(arg[1],'w'))

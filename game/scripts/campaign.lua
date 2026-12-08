@@ -1,5 +1,6 @@
 local M = {}
-local limits = {2147483646, 4, 2, 2, 1000000, 1000000, 1, 1000000}
+local chunks = eng.mod.include("scripts/chunks.lua")
+local limits = {2147483646, 4, 2, 2, 1000000, 1000000, 1, 4503599627370495}
 
 function M.new(seed)
     return {seed = math.max(1, math.floor(seed or 42) % 2147483647), chapter = 1,
@@ -7,12 +8,20 @@ function M.new(seed)
 end
 
 function M.encode(s)
-    return string.format("M1:%d:%d:%d:%d:%d:%d:%d:%d", s.seed, s.chapter, s.area,
+    local fields = string.format("%d:%d:%d:%d:%d:%d:%d:%.0f", s.seed, s.chapter, s.area,
                          s.choice, s.sword, s.spell, s.victory and 1 or 0, s.revision)
+    if not s.x then return "M1:" .. fields end
+    return string.format("M2:%s:%.0f:%.0f:%.0f",fields,s.x*100,s.z*100,s.cleared or 0)
 end
 
 function M.decode(raw)
-    if type(raw) ~= "string" or #raw > 90 then return end
+    if type(raw) ~= "string" or #raw > 150 then return end
+    local fields,x,z,cleared=raw:match("^M2:([%d:]+):(%-?%d+):(%-?%d+):(%d+)$")
+    if fields then
+        x,z,cleared=tonumber(x),tonumber(z),tonumber(cleared)
+        if math.abs(x)>2^53 or math.abs(z)>2^53 or cleared>=2^40 then return end
+        x,z,raw=x/100,z/100,"M1:"..fields
+    end
     local p = {raw:match("^M1:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):(%d+)$")}
     if #p ~= #limits then return end
     for i, v in ipairs(p) do
@@ -23,7 +32,7 @@ function M.decode(raw)
     if p[2] > 1 and p[4] == 0 then return end
     if p[7] == 1 and (p[2] ~= 4 or p[3] ~= 2) then return end
     return {seed=p[1], chapter=p[2], area=p[3], choice=p[4], sword=p[5], spell=p[6],
-            victory=p[7] == 1, revision=p[8]}
+            victory=p[7] == 1, revision=p[8], x=x, z=z, cleared=cleared or 0}
 end
 
 function M.load(read)
@@ -42,6 +51,7 @@ function M.save(s, write)
 end
 
 function M.advance(s, choice)
+    s.cleared=0
     if s.area == 1 then
         s.area = 2
     elseif s.chapter == 4 then
@@ -88,7 +98,7 @@ function M.layout(content, s, derive)
             {x=0, z=-25, width=11, count=4 + (s.chapter - 1) * 3},
         }
         map.rooms[3].boss = chapter.elite
-        map.exits[1] = {0, -31, "Enter " .. chapter.areas[2]}
+        map.exits[1] = {0, -31, "Follow the road to " .. chapter.areas[2]}
     else
         map.start = {0, 10}
         for i = 1, 3 do
@@ -103,6 +113,16 @@ function M.layout(content, s, derive)
         end
         if s.chapter == 2 and s.choice == 2 then map.exits[1][3] = "Recover " .. motive.delayed end
     end
+    return map
+end
+
+function M.world_layout(content,s,derive)
+    local map=M.layout(content,s,derive)
+    map.cz=chunks.site_z(s.chapter,s.area)
+    map.center_z=map.cz*chunks.size
+    map.start[2]=map.start[2]+map.center_z
+    for _,room in ipairs(map.rooms) do room.z=room.z+map.center_z end
+    for _,exit in ipairs(map.exits) do exit[2]=exit[2]+map.center_z end
     return map
 end
 

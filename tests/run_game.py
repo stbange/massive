@@ -21,8 +21,9 @@ def main():
         tests = [(42, ['--doctor', '--fuzz-seeds', '3']),
                  (42, ['--test', 'tests/playtest.lua', '--max-frames', '300'])]
         if not args.quick:
-            tests += [(seed, ['--test', 'tests/campaign.lua', '--max-frames', '17000']) for seed in (42,43,44,45)]
+            tests += [(seed, ['--test', 'tests/campaign.lua', '--max-frames', '60000']) for seed in (42,43,44,45)]
             tests.append((42, ['--test', 'tests/stress.lua', '--max-frames', '90']))
+            tests.append((42, ['--test', 'tests/streaming.lua', '--max-frames', '2800']))
         for i, (seed, flags) in enumerate(tests):
             target = Path(tmp) / str(i)
             shutil.copytree(ROOT / 'game', target, ignore=shutil.ignore_patterns('saves', 'user_saves'))

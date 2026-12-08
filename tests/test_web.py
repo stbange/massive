@@ -50,6 +50,9 @@ XR_FIXTURE = """
 TOUCH_FIXTURE = """
 local live_init, live_update = init, update
 local target, taps, attacks, ready = nil, 0, 0, -1
+local chunks=eng.mod.include("scripts/chunks.lua")
+local campaign=eng.mod.include("scripts/campaign.lua")
+local crossing,previous,hero
 local function trace(message)
     eng.log.info("MASSIVE_MOBILE " .. message)
 end
@@ -57,6 +60,7 @@ end
 function init()
     live_init()
     local s = game.state
+    trace(string.format("start %d %d",s.world.cx,s.world.cz))
     target = s.world.enemies[1]
     target.x, target.z = s.hero.x+2, s.hero.z
     target.phase, target.timer = "recover", 90
@@ -73,8 +77,25 @@ end
 
 function update(dt)
     local _, x = eng.input.attack_tap()
+    local s=game.state
+    if attacks==3 and not crossing and eng.input.pressed("interact") then
+        local gate=chunks.gates(s.journey.seed,4,4).east
+        hero=s.hero
+        hero.x,hero.z=4.5*chunks.size-.5,4*chunks.size+chunks.meters(gate)
+        crossing="loading"
+    end
     live_update(dt)
     local p = game.state.hero
+    if crossing=="loading" and #s.world.todo==0 then
+        previous=s.world.chunks[chunks.key(4,4)]
+        assert(previous and s.world.chunks[chunks.key(5,4)])
+        crossing="ready"
+        trace("frontier ready")
+    elseif crossing=="ready" and s.world.cx==5 then
+        assert(previous==s.world.chunks[previous.key] and p==hero)
+        crossing="done"
+        trace("checkpoint " .. campaign.encode(s.journey))
+    end
     if x then
         taps = taps + 1
         trace(string.format("tap %d %s",taps,p.attack and p.attack.kind or (p.evade > 0 and "dodge" or "idle")))
@@ -189,6 +210,8 @@ def test(browser, url, screenshots):
     wait_mobile('tap 4 idle')
     phone.touchscreen.tap(fx + ex, fy + ey)
     wait_mobile('attack 3 spell 1')
+    phone.get_by_role('button', name='Use', exact=True).tap()
+    wait_mobile('frontier ready')
 
     phone.evaluate("""() => {
       window.motion = [];
@@ -201,13 +224,29 @@ def test(browser, url, screenshots):
     cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
     cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+20,'y':y-20}]})
     phone.wait_for_function('window.motion.some(([x,y]) => x > 0.1 && y > 0.1)')
+    phone.wait_for_function("window.mobileTrace.some(line => line.startsWith('checkpoint '))")
     cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
     phone.wait_for_function('window.motion.at(-1).every(v => v === 0)')
     if screenshots:
         phone.screenshot(path=screenshots / 'phone.png')
+    phone.wait_for_function("""() => new Promise(resolve => {
+      const payload = window.mobileTrace.find(line => line.startsWith('checkpoint ')).slice(11);
+      const request = indexedDB.open('/games/massive/saves');
+      request.onsuccess = () => {
+        const db = request.result;
+        const files = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAll();
+        files.onsuccess = () => {
+          resolve(files.result.some(file => file.contents && new TextDecoder().decode(file.contents).includes(payload)));
+          db.close();
+        };
+      };
+    })""")
+    phone.reload()
+    phone.get_by_role('button', name='Continue journey').tap(timeout=30000)
+    wait_mobile('start 5 4')
     phone.close()
     assert not errors, errors
-    print('Chromium WebGL2, simulated XR, mobile target and ground attacks, and IndexedDB restore passed')
+    print('Chromium WebGL2, simulated XR, mobile attacks, chunk crossing and IndexedDB travel restore passed')
 
 
 def main():

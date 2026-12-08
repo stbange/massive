@@ -5,6 +5,7 @@ local choice = game.seed % 2 + 1
 local sword_only, spell_only = game.seed==44, game.seed==45
 local returned, dodge_seen, reached = false, false, 1
 local first_move = true
+local victory_z
 local used_spell, used_sword, last_area, last_alive, updated = false, false, 0, 0, 0
 
 local function steer(p,x,z)
@@ -17,11 +18,11 @@ end
 
 local function route(p,x,z,w,journey)
     if journey.area == 1 then
-        local cross = w.map.crossing
-        if p.z > -1.05 and z < -1.3 and math.abs(p.x-cross) > .34 then
-            return cross,-.78
+        local cross,origin = w.map.crossing,w.map.center_z
+        if p.z>origin-1.05 and z<origin-1.3 and math.abs(p.x-cross)>.34 then
+            return cross,origin-.78
         end
-        if p.z < -1.05 and p.z > -8.97 and z < -8.97 then return cross,-9.6 end
+        if p.z<origin-1.05 and p.z>origin-8.97 and z<origin-8.97 then return cross,origin-9.6 end
     else
         for i = 1, #w.map.rooms do
             local room = w.map.rooms[i]
@@ -41,7 +42,12 @@ function playtest_frame(f)
     eng.input.inject("cast",false)
     eng.input.inject("interact",false)
     eng.input.inject("jump",false)
-    if c.victory then S.playtest_done = true; return end
+    if c.victory then
+        victory_z = victory_z or p.z
+        steer(p,p.x,victory_z+3.5)
+        if p.z-victory_z > 2 then S.playtest_done = true end
+        return
+    end
     if not returned then
         if p.hp <= 0 then
             eng.input.inject("interact",true)
@@ -60,11 +66,16 @@ function playtest_frame(f)
         first_move = false
     end
     if p.evade > 0 then dodge_seen = true end
+    if not w.at_quest then
+        updated=f
+        if math.abs(p.x)>.3 then steer(p,0,p.z) else steer(p,0,w.map.start[2]) end
+        return
+    end
     local area = (c.chapter-1)*2+c.area
     if area ~= last_area or w.alive ~= last_alive then updated=f; last_area=area; last_alive=w.alive end
     assert(f-updated < 2700, string.format("Stall in chapter %d area %d (%d enemies) at %.2f %.2f",c.chapter,c.area,w.alive,p.x,p.z))
     local target, best, dodge
-    for _, e in ipairs(w.enemies) do
+    for _, e in ipairs(w.quest) do
         if e.hp > 0 and e.room <= S.wave then
             local _,_,d = combat.direction(e.x-p.x,e.z-p.z)
             if not best or d < best then target,best=e,d end
@@ -105,6 +116,7 @@ function playtest_verify()
     assert(returned and dodge_seen, "Defeat, checkpoint return and dodge were exercised")
     assert((spell_only or used_sword) and (sword_only or used_spell), "The campaign used the intended skills")
     assert(reached == 4 and S.journey.victory, "Completed every chapter")
+    assert(victory_z and S.hero.z-victory_z > 2, "Continued exploring after the ending")
     assert(saved and saved.victory and saved.choice == choice, "Saved the selected branch and ending")
     assert((spell_only or saved.sword >= (sword_only and 26 or 1)) and (sword_only or saved.spell >= 26),
         "Saved skill advancement through multiple tiers")

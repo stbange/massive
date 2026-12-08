@@ -17,3 +17,10 @@
 - [x] 3.3 Publish from `main` to GitHub Pages and verify the live game.
 - [ ] 3.4 Verify physical touch and XR comfort and measure performance on reference hardware.
 - [x] 3.5 Verify touch target attacks and one-shot ground attacks in the native unit and browser tests.
+
+## 4. Seamless world
+
+- [x] 4.1 Generate connected seeded rooms, corridors and shared entrances throughout the signed chunk grid.
+- [x] 4.2 Stream terrain, collision and encounters with bounded resources and a floating origin.
+- [x] 4.3 Connect campaign landmarks on foot and restore exploration checkpoints and cleared encounters.
+- [x] 4.4 Verify connectivity, resource reuse, campaign travel, native gameplay and the web build in Chromium.

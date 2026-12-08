@@ -2,7 +2,7 @@
 
 # Massive
 
-A four-chapter retro 3D action dungeon crawler. Pursue the raiders who struck your farm, practice swordplay or spellcasting, then carry your choices from the orc crossing to the gate beyond the Horn Vaults. The orthographic camera keeps a steep fixed angle and pulls back as your power grows.
+A retro 3D action dungeon crawler set in an endless, seeded world. Pursue the raiders who struck your farm along a four-chapter campaign, or leave the road to explore ruined cloisters, vaults and warrens. The isometric camera pulls back as your power grows.
 
 ## Play
 
@@ -14,7 +14,11 @@ A four-chapter retro 3D action dungeon crawler. Pursue the raiders who struck yo
 | Dodge | Space or Shift | South face button | Right grip or primary face button |
 | Interact | E | East face button | Left grip or primary face button |
 
-On mobile web, use the movement stick and tap an enemy to attack with the selected Sword or Spell. Sword is selected at the start. Tap an attack button and then the ground to use that attack once in that direction. In the first chapter, interact at an exit after clearing the area. At the tollhouse, choose the left or right objective marker to decide where the pursuit leads. Checkpoints save at area transitions. Press R twice or use **New seed** twice to begin a different campaign.
+On mobile web, use the movement stick and tap an enemy to attack with the selected Sword or Spell. Sword is selected at the start. Tap an attack button and then the ground to use that attack once in that direction.
+
+Clear a story site and interact at its gold marker to advance the objective. Follow the gold sparks to walk to the next site. At the tollhouse, the two markers offer different choices. You can explore in any direction from the farm and keep walking after the ending.
+
+The world grows in 144-meter chunks. Each generated dungeon chunk has nine connected chambers, branching passages and entrances that meet its neighbors. Crossing into a new chunk saves a travel checkpoint. Returning restores its layout and the roaming enemies you defeated stay cleared. Press R twice or use **New seed** twice to begin a different campaign.
 
 ## Native and web builds
 
@@ -45,9 +49,9 @@ The web build loads assets relative to its page and stores checkpoints in Indexe
 
 ## Edit the game
 
-- `game/scripts/content.lua` defines chapter palettes, story motives, enemies and their attacks. `campaign.lua` connects the rooms and choices.
+- `game/scripts/content.lua` defines chapter palettes, story motives and enemies. `campaign.lua` connects the story sites, `chunks.lua` generates the dungeon layouts, and `stream.lua` loads terrain and encounters as the hero moves.
 - `game/assets/` contains the sprite atlas, textures, OBJ props, articulated voxel parts and WAV sounds. Content edits take effect when the game restarts. Web distributables use `manifest.json` to fetch the external files.
-- `game/saves/` contains two alternating checkpoint slots. Back up the folder to keep a native campaign.
+- `game/saves/` contains two alternating campaign checkpoints and a small record for each chunk with defeated roaming enemies. Back up the folder to keep a native campaign.
 - `openspec/` tracks requirements and acceptance scenarios. Ponytail and engine skills are wired through `.agents/skills/`.
 
 ## Check the build
@@ -59,7 +63,7 @@ python3 build-engine/.agents/skills/engine-conformity-check/scripts/check_confor
 python3 tests/run_game.py build-native/engine
 ```
 
-The CI workflow runs the C projection unit, Lua 5.1 unit line coverage, engine coverage, four full campaign playtests, including sword-only and spell-only routes, a crowd stress test, and a Chromium smoke test. The browser test exercises WebGL2, touch input, save restoration and a simulated XR session.
+GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat and long-distance streaming. The Chromium game test exercises WebGL2, mobile attacks, crossing a chunk boundary, resuming the travel checkpoint, and a simulated XR session.
 
 ## Licenses
 

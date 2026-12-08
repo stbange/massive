@@ -145,6 +145,13 @@ function M.step_enemy(e, p, dt, world)
     elseif e.phase == "recover" then
         e.timer = e.timer - dt
         if e.timer <= 0 then e.phase = "idle" end
+    elseif e.home_chunk and (p.x-e.home_x)^2+(p.z-e.home_z)^2 > 32^2 then
+        local hx,hz,d=M.direction(e.home_x-e.x,e.home_z-e.z)
+        if d>.15 then
+            local step=math.min(d,e.def.speed*dt)
+            e.ax,e.az=hx,hz
+            e.x,e.z=world.move(e.x,e.z,hx*step,hz*step,e.radius)
+        end
     elseif distance < 13 then
         e.ax, e.az = dx, dz
         if distance <= e.def.range and world.visible(e.x, e.z, p.x, p.z) then
