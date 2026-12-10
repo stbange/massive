@@ -1,6 +1,7 @@
 local M={}
 local advance=eng.mod.include('scripts/hud_metrics.lua')
 local chunks=eng.mod.include('scripts/chunks.lua')
+local sight=eng.mod.include("scripts/sight.lua")
 local white,ink,muted,gold,ivory=0xffffffff,0x141211ec,0xc0ad93ff,0xd7b37aff,0xf5ebd7ff
 local roman={'I','II','III','IV'}
 local skills={'Sword','Spell','Dodge','Use'}
@@ -167,11 +168,24 @@ local function chart(w,p,x,y,size,large)
             end
         end
     end
+    -- Cover unexplored runs after drawing the real geography, before drawing known markers.
+    local cell=size/sight.side
+    for z=0,sight.side-1 do
+        local first
+        for col=0,sight.side do
+            local hidden=col<sight.side and not sight.explored(ch,col,z)
+            if hidden and not first then first=col end
+            if first and not hidden then
+                rect(x+first*cell,y+z*cell,(col-first)*cell+.15,cell+.15,0x15191cff)
+                first=nil
+            end
+        end
+    end
     local function point(wx,wz)
         return x+(wx/chunks.size-w.cx+.5)*size,y+(wz/chunks.size-w.cz+.5)*size
     end
     for _,e in ipairs(w.enemies) do
-        if e.hp>0 and chunks.index(e.x)==w.cx and chunks.index(e.z)==w.cz then
+        if e.hp>0 and chunks.index(e.x)==w.cx and chunks.index(e.z)==w.cz and w.in_sight(e.x,e.z) then
             local ex,ez=point(e.x,e.z); rect(ex-1,ez-1,large and 4 or 2,large and 4 or 2,0xe68c76ff)
         end
     end
@@ -181,8 +195,18 @@ local function chart(w,p,x,y,size,large)
             local gx,gz=point(goal[1],goal[2])
             gx=math.max(x+3,math.min(x+size-4,gx))
             gz=math.max(y+3,math.min(y+size-4,gz))
-            rect(gx-3,gz-1,7,3,gold)
-            rect(gx-1,gz-3,3,7,gold)
+            local lx=math.floor((goal[1]-w.cx*144+72)/6)
+            local lz=math.floor((goal[2]-w.cz*144+72)/6)
+            if not w.at_quest or sight.explored(ch,lx,lz) then
+                rect(gx-3,gz-1,7,3,gold)
+                rect(gx-1,gz-3,3,7,gold)
+            end
+        end
+    end
+    for i,c in ipairs(ch.chests) do
+        if not ch.book.items["c"..i] and sight.explored(ch,math.floor((c.x+72)/6),math.floor((c.z+72)/6)) then
+            local tx,tz=point(c.x+ch.cx*144,c.z+ch.cz*144)
+            rect(tx-2,tz-2,5,4,0xd8995dff)
         end
     end
     local px,pz=point(p.x,p.z)
@@ -190,9 +214,9 @@ local function chart(w,p,x,y,size,large)
     text('N',x+6,y+2,12,ivory,2)
     if large then
         text(w.region_name,x+size/2,y+size+1,16,gold,2,'center')
-        local lx=x+size/2-68
-        for i,item in ipairs({'You','Foe','Objective'}) do
-            local col=({ivory,0xe68c76ff,gold})[i]
+        local lx=x+size/2-91
+        for i,item in ipairs({'You','Foe','Coffer','Objective'}) do
+            local col=({ivory,0xe68c76ff,0xd8995dff,gold})[i]
             rect(lx,y+size+27,4,4,col)
             text(item,lx+8,y+size+20,12,muted)
             lx=lx+measure(item,12,1)+18
@@ -209,12 +233,19 @@ function M.draw(w,p,c,combat,line,note)
     local qw=math.min(width-margin*2,narrow and 250 or 309)
     local fontsize=narrow and 14 or 16
     local lines=wrap(line,qw-25,fontsize)
-    local qh=42+#lines*(fontsize+2)
+    local bag=w.bag
+    local wealth=bag and (bag.coins>0 or bag.blade>0 or bag.ward>0 or bag.sigil>0)
+    local inventory=wealth and string.format("%d crowns   Blade %d   Ward %d   Seal %d",bag.coins,bag.blade,bag.ward,bag.sigil) or ""
+    local qh=42+#lines*(fontsize+2)+(wealth and 15 or 0)
     card(margin,margin,qw,qh)
     text('Chapter '..roman[c.chapter]..'  /  '..w.map.chapter.title,margin+12,margin+4,11,gold,2)
     text(w.region_name,margin+12,margin+17,narrow and 17 or 20,ivory,2)
     local y=margin+39
     for _,s in ipairs(lines) do text(s,margin+12,y,fontsize,ivory);y=y+fontsize+2 end
+    if wealth then
+        text(inventory,margin+12,y,12,gold)
+    end
+    if w.pickup_time and w.pickup_time>0 and not note then note=w.pickup_note end
     if note and p.hp>0 then
         local notes=wrap(note,qw-22,fontsize)
         card(margin,margin+qh+5,qw,#notes*(fontsize+2)+8)
@@ -250,7 +281,7 @@ function M.draw(w,p,c,combat,line,note)
     local foe=e and e.hp>0 and (e.def.name..' '..math.ceil(100*e.hp/e.def.hp)..'%') or ''
     eng.render.hud_status(math.ceil(p.hp),math.floor(p.focus),combat.rank(p.sword)+1,combat.rank(p.spell)+1,
         math.ceil(8*p.wait/(p.last_attack_time or .7)),math.ceil(8*p.dodge/combat.dodge_delay),combat.technique('spell',p.spell).cost,
-        w.can_use or p.hp<=0,w.map_open,w.region_name,line,foe)
+        w.can_use or p.hp<=0,w.map_open,w.region_name,line,foe,inventory)
 end
 
 return M

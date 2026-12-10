@@ -54,3 +54,15 @@ The game SHALL present Life and Focus as labeled, live resource globes, show act
 - **WHEN** a player opens the area map with M, the minimap, the gamepad Back button or the mobile Map control
 - **THEN** it shows nearby foes, the hero and story markers on the current chunk's generated passages or authored roads, walls and crossings
 - **AND** closing the map returns to the same scene
+
+### Requirement: Animated fog of war
+Unexplored terrain SHALL be concealed by textured world-space fog. Fog SHALL dissolve as the hero gains sight of the terrain. Previously discovered areas SHALL remain recognizable on the map across chunk eviction, checkpoints and browser reloads.
+
+#### Scenario: Approach a new chamber
+- **WHEN** a moving hero gains line of sight around a corner
+- **THEN** layered wisps recede over time to reveal the chamber
+- **AND** enemies outside sight cannot be picked, tracked or read on the area map
+
+#### Scenario: Look back or enter XR
+- **WHEN** a hero leaves a previously seen area or looks at it through the two headset views
+- **THEN** discovered ground outside sight is dimmed, with fog anchored to the same world location in both eyes

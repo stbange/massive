@@ -36,3 +36,15 @@ The world SHALL extend in every horizontal direction. The seed and signed chunk 
 #### Scenario: Continue an expedition
 - **WHEN** a campaign resumes from a travel checkpoint or an older area checkpoint
 - **THEN** it restores the saved world position or places the player at the corresponding story site for an older checkpoint
+
+### Requirement: Enemy spoils and treasure
+Defeated enemies SHALL leave collectible rewards. Each generated dungeon chunk and story site SHALL contain treasure coffers. The hero SHALL carry crowns and the best earned blade, ward and seal bonuses between sessions.
+
+#### Scenario: Collect a coffer or a fallen enemy's spoils
+- **WHEN** the player approaches a coffer or an accessible dropped pile
+- **THEN** the coffer opens or the rewards are collected, the hero sees what was found, and applicable resources and equipment update
+- **AND** returning to the site or resuming a checkpoint cannot pay the same reward twice
+
+#### Scenario: Restock on the road
+- **WHEN** a hero uses an opened coffer while short of Life or Focus and has at least twelve crowns
+- **THEN** the coffer restores both resources and deducts twelve crowns

@@ -17,6 +17,10 @@ Deliver a four-chapter offline campaign, opening variations with consequences, a
 - Run an engine-pinned build prepared in a disposable directory. Gameplay, level palettes, enemy definitions, sprite atlases, model files and audio live beside the runner. The browser fetches these files through a relative manifest and restores checkpoints from IndexedDB.
 - Validate combat, generation and save logic with Lua 5.1 unit line instrumentation. Exercise C projection and picking with a native test. Run upstream coverage independently and play the campaign with injected engine actions.
 
+- Preserve the original roaming encounter IDs while adding the other room packs. Use actual walking time, short clear approach rays and a wind-up to place intercepts. Cap simultaneous hostile attacks to leave openings in dense crowds.
+- Track discovery in a 24-by-24 bit grid per chunk. Stream two consecutive visibility samples to a small GPU texture and interpolate them at draw time. Draw the veil in each camera view before the low-resolution lens and the HUD.
+- Store loose loot and opened coffers by campaign seed and chunk. Save the purse and its last paid source together. Finish that receipt before paying another source, including after a failed write or a reload.
+
 ## Risks / Trade-offs
 
 - A far view reduces character pixels. Raise contrast through readable silhouettes, persistent ground marks, distinct attack shapes and native-resolution UI. Verify on desktop and a mobile viewport.

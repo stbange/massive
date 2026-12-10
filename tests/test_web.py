@@ -47,6 +47,25 @@ XR_FIXTURE = """
 })();
 """
 
+FOG_PROBE = """
+(() => {
+  const prototype = WebGL2RenderingContext.prototype;
+  const upload = prototype.texSubImage2D;
+  window.sightUpload = {unknown: false, visible: false, fading: false};
+  prototype.texSubImage2D = function(...args) {
+    if (args[4] === 32 && args[5] === 32 && args[6] === this.RG && ArrayBuffer.isView(args[8])) {
+      const field = args[8], start = args[9] || 0;
+      for (let i = start; i < start + 2048; i += 2) {
+        window.sightUpload.visible ||= field[i+1] === 0;
+        window.sightUpload.unknown ||= field[i+1] === 255;
+        window.sightUpload.fading ||= field[i] !== field[i+1];
+      }
+    }
+    return upload.apply(this, args);
+  };
+})();
+"""
+
 POINTER_FIXTURE = """
 local start_game,step_game=init,update
 local phase,ox,oz,foe=0
@@ -78,6 +97,9 @@ function update(dt)
         signal(string.format("enemy %.2f %.2f",x,y));phase=3
     elseif phase==3 and foe.hp<foe.def.hp then
         assert(s.hero.sword>0);signal("struck");phase=4
+    elseif phase==4 then
+        local x,y=eng.camera.project(ox+2.9,.04,oz+3.6)
+        signal(string.format("coffer %.2f %.2f",x,y));phase=5
     end
 end
 """
@@ -167,6 +189,7 @@ def test(browser, url, screenshots):
     errors = []
     desktop = browser.new_page(viewport={'width': 1360, 'height': 850})
     desktop.add_init_script(XR_FIXTURE)
+    desktop.add_init_script(FOG_PROBE)
     pointer = []
     desktop.on('console', lambda message: pointer.append(message.text.split('MASSIVE_POINTER ')[-1])
                if 'MASSIVE_POINTER ' in message.text else None)
@@ -209,6 +232,9 @@ def test(browser, url, screenshots):
     if screenshots: desktop.screenshot(path=screenshots / 'map.png')
     desktop.keyboard.press('m')
     expect(desktop.locator('#map-button')).to_have_attribute('aria-pressed','false')
+    desktop.mouse.click(*field_point('coffer '))
+    expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=52000)
+    desktop.wait_for_function('sightUpload.visible && sightUpload.unknown && sightUpload.fading')
     expect(desktop.locator('#touch')).to_be_hidden()
     desktop.wait_for_function("""() => new Promise(resolve => {
       const request = indexedDB.open('/games/massive/saves');
@@ -234,6 +260,8 @@ def test(browser, url, screenshots):
         desktop.screenshot(path=screenshots / 'desktop.png')
     desktop.reload()
     expect(desktop.get_by_role('button', name='Continue journey')).to_be_enabled(timeout=30000)
+    desktop.get_by_role('button', name='Continue journey').click()
+    expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=30000)
     desktop.close()
 
     phone = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
@@ -325,7 +353,7 @@ def test(browser, url, screenshots):
     wait_mobile('start 5 4')
     phone.close()
     assert not errors, errors
-    print('Chromium WebGL2, mouse orders, combat HUD, map, menu pause, simulated XR, mobile attacks and travel restore passed')
+    print('Chromium WebGL2, mouse orders, animated fog, coffer loot and purse restore, combat HUD, map, pause, simulated XR and mobile travel passed')
 
 
 def main():

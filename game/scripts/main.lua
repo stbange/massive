@@ -7,6 +7,9 @@ local presentation = include("scripts/presentation.lua")
 local stream = include("scripts/stream.lua")
 local hud = include("scripts/hud.lua")
 local navigation = include("scripts/navigation.lua")
+local sight=include("scripts/sight.lua")
+local spoils=include("scripts/spoils.lua")
+local encounters=include("scripts/encounters.lua")
 local S = game.state
 local derive = eng.gen.seed_derive
 
@@ -27,12 +30,12 @@ local function populate(m,c)
             local dz = -.7 - math.floor(cols/3)*1.95 + (room_id==1 and 1.5 or 0)
             n = n+1
             local e = combat.enemy(n,assert(content.enemies[name]),room.x+dx,room.z+dz,false)
-            e.room, enemies[n] = room_id, e
+            e.story,e.room,enemies[n]=true,room_id,e
         end
         if room.boss then
             n = n+1
             local boss = combat.enemy(n,assert(content.enemies[room.boss]),room.x,room.z-3.4,true)
-            boss.room, enemies[n] = room_id, boss
+            boss.story,boss.room,enemies[n]=true,room_id,boss
         end
     end
     return enemies
@@ -60,13 +63,21 @@ local function load_area(c)
     local w=S.world
     stream.clear(w)
     S.journey=c
+    w.seed,w.bag=c.seed,spoils.bag(c.seed)
+    w.sight={wait=0}
+    w.director={quiet=0,check=0,sequence=0,pack={}}
+    w.at_coffer=false
+    w.loot_wait,w.pickup_time,w.loot_error,w.survey_time=0,0,false,0
     w.target,w.recent,w.map_open,w.target_time,w.can_use=nil,nil,false,0,false
     local m=activate(c)
     local p=combat.hero(c.x or m.start[1],c.z or m.start[2],c)
+    p.blade,p.ward,p.sigil=w.bag.blade,w.bag.ward,w.bag.sigil
     S.hero,S.banner,S.banner_time=p,nil,0
     S.restart_time,S.clock,S.ambient,S.retry_at=0,0,0,0
     S.last_xp,S.last_spell=combat.rank(c.sword),combat.rank(c.spell)
     stream.sync(w,p,c,true)
+    sight.update(w,p,0,true)
+    spoils.settle(w)
     presentation.prepare(w,p,landscape)
     presentation.camera(w,p,math.max(c.chapter,S.last_xp+1,S.last_spell+1),0)
     presentation.step(w,p,0)
@@ -97,13 +108,18 @@ function init()
         local dx,dz,d=combat.direction(tx-x,tz-z)
         return d<.10 or not eng.physics.raycast(0,x-w.base_x,.88,z-w.base_z,dx,0,dz,d-.08)
     end
+    w.in_sight=function(x,z) return sight.visible(w,x,z) end
     w.move=function(x,z,dx,dz,radius)
         local nx,nz=eng.physics.slide_move(0,x-w.base_x,.84,z-w.base_z,dx,dz,radius)
         return nx+w.base_x,nz+w.base_z
     end
     w.signal=function(event,p,a)
         presentation.signal(w,event,p,a)
+        if a and a.hits>0 then w.director.quiet=0 end
         if a and a.victim then w.recent,w.target_time=a.victim,2.5 end
+        if a and a.kills then
+            for _,e in ipairs(a.kills) do if spoils.fallen(w,e)==false then save_warning() end end
+        end
         if a and a.hits>0 and not stream.record(w) then save_warning() end
     end
     S.world = w
@@ -227,18 +243,34 @@ function update(dt)
                 and not (input.dodge or input.sword or input.cast) then
             interact,p.order=true,nil
         end
+        if p.order and p.order.target and not w.in_sight(p.order.target.x,p.order.target.z) then p.order=nil end
         local notice=navigation.step(w,p,input,dt,combat)
         if notice then S.banner,S.banner_time=notice,1.3 end
         if p.order then tx,tz=p.order.x,p.order.z end
     end
     w.target=hover or (p.order and p.order.target) or (w.target_time>0 and w.recent) or nil
+    local old_x,old_z=p.x,p.z
     combat.step_hero(p,input,dt,w)
     local crossed=stream.sync(w,p,c)
+    sight.update(w,p,dt)
+    w.wave=S.wave
+    encounters.step(w,p,old_x,old_z,dt)
+    spoils.step(w,p,dt)
+    if w.loot_error then save_warning();w.loot_error=false end
+    w.attack_slots=2+(c.chapter>=3 and 1 or 0)
+    local nearby=w.nearby or {}
+    local count=0
     for _,e in ipairs(w.enemies) do
-        if (e.room<=S.wave or distance2(e.x,e.z,p.x,p.z)<49) and distance2(e.x,e.z,p.x,p.z)<32^2 then
-            combat.step_enemy(e,p,dt,w)
+        local d=distance2(e.x,e.z,p.x,p.z)
+        if e.hp>0 and d<32^2 and (e.room<=S.wave or d<49) then
+            count=count+1
+            nearby[count]=e
+            if e.phase=="wind" and not e.ally and d<16^2 then w.attack_slots=w.attack_slots-1 end
         end
     end
+    for i=#nearby,count+1,-1 do nearby[i]=nil end
+    w.nearby=nearby
+    for _,e in ipairs(nearby) do combat.step_enemy(e,p,dt,w) end
     local r, s = combat.rank(p.sword), combat.rank(p.spell)
     if r > S.last_xp or s > S.last_spell then
         S.banner = r > S.last_xp and "Sword mastery increased. Your strikes reach farther."
@@ -247,24 +279,30 @@ function update(dt)
     end
     if not c.victory then evaluate(w,p) end
     presentation.camera(w,p,math.max(c.chapter,r+1,s+1),dt)
-    w.can_use=S.exit~=nil and w.alive==0 and not c.victory
+    w.can_restock=w.at_coffer and w.bag.coins>=12 and (p.hp<100 or p.focus<68)
+    w.can_use=(S.exit~=nil and w.alive==0 and not c.victory) or w.can_restock
     if not w.target then
         for _,e in ipairs(w.enemies) do
-            if e.boss and e.hp>0 and distance2(p.x,p.z,e.x,e.z)<18^2 then w.target=e;break end
+            if e.boss and e.hp>0 and distance2(p.x,p.z,e.x,e.z)<18^2 and w.in_sight(e.x,e.z) then w.target=e;break end
         end
     end
+    if w.target and not w.in_sight(w.target.x,w.target.z) then w.target=nil end
     presentation.step(w,p,dt,tx,tz)
     if S.clock - S.ambient >= 1.8 then
         S.ambient = S.clock
         for _, f in ipairs(w.fires) do eng.audio.play(w.assets.audio.ember,f.x,f.y,f.z,0) end
     end
     landscape.flicker(w,S.clock,dt)
+    if crossed or S.clock>=w.survey_time then
+        for _,ch in pairs(w.chunks) do sight.queue(w,ch) end
+        w.survey_time=S.clock+2
+    end
     if next(w.pending) and S.clock>=S.retry_at then
-        S.retry_at=S.clock+5
-        if not stream.flush(w) then save_warning() end
+        if not stream.flush(w) then S.retry_at=S.clock+2;save_warning() end
     end
     if p.hp>0 then
         if not c.victory and S.exit and w.alive==0 and interact then checkpoint()
+        elseif interact and w.can_restock then spoils.restock(w,p)
         elseif crossed then store() end
     end
 end
@@ -290,6 +328,8 @@ function draw()
     elseif S.wave > 1 then
         line = w.map.objective .. string.format("  [%d left]",w.alive)
     end
+    if p.hp>0 and w.can_restock and not note and w.pickup_time<=0 then note="Use supplies  /  Refill for 12 crowns" end
+    spoils.draw(w,p)
     presentation.draw(w,p)
     if eng.xr.is_active() then presentation.xr_vitals(w,p) else hud.draw(w,p,c,combat,line,note) end
 end

@@ -68,6 +68,19 @@ function playtest_frame(f)
     if p.evade > 0 then dodge_seen = true end
     if not w.at_quest then
         updated=f
+        local nearest,best=nil,11
+        for _,e in ipairs(w.enemies) do
+            local dx,dz,d=combat.direction(e.x-p.x,e.z-p.z)
+            if e.hp>0 and d<best and w.in_sight(e.x,e.z) then nearest,best=e,d end
+        end
+        if nearest then
+            local ax,az=combat.direction(nearest.x-p.x,nearest.z-p.z)
+            local ix,iy=combat.screen(ax,az)
+            eng.input.inject_axis("aim_x",ix)
+            eng.input.inject_axis("aim_y",iy)
+            eng.input.inject("fire",not spell_only and best<4)
+            eng.input.inject("cast",not sword_only and best<10)
+        end
         if math.abs(p.x)>.3 then steer(p,0,p.z) else steer(p,0,w.map.start[2]) end
         return
     end
@@ -75,10 +88,11 @@ function playtest_frame(f)
     if area ~= last_area or w.alive ~= last_alive then updated=f; last_area=area; last_alive=w.alive end
     assert(f-updated < 2700, string.format("Stall in chapter %d area %d (%d enemies) at %.2f %.2f",c.chapter,c.area,w.alive,p.x,p.z))
     local target, best, dodge
-    for _, e in ipairs(w.quest) do
+    for _, e in ipairs(w.enemies) do
         if e.hp > 0 and e.room <= S.wave then
             local _,_,d = combat.direction(e.x-p.x,e.z-p.z)
-            if not best or d < best then target,best=e,d end
+            local threat=not e.home_chunk or (d<=6 and w.in_sight(e.x,e.z))
+            if threat and (not best or d<best) then target,best=e,d end
             if d <= e.def.range+.5 and e.phase=="wind" and e.timer < .17 then dodge=true end
         end
     end

@@ -49,7 +49,7 @@ end
 
 function M.hero_damage(p, damage)
     if p.evade > 0 or p.invuln > 0 then return false end
-    p.hp = math.max(0, p.hp - damage)
+    p.hp = math.max(0, p.hp - math.max(1,damage-(p.ward or 0)))
     p.hurt, p.invuln = .24, .26
     return true
 end
@@ -67,9 +67,13 @@ function M.hit_enemies(p, attack, enemies, visible)
                 local guarding = e.def.style == "guard" and e.phase == "idle"
                     and -(dx * e.ax + dz * e.az) > .58 and attack.kind == "sword"
                 e.hp = math.max(0, e.hp - attack.move.damage * (guarding and .48 or 1))
+                if e.hp==0 then
+                    attack.kills=attack.kills or {}
+                    attack.kills[#attack.kills+1]=e
+                end
                 e.hurt = .19
                 if not guarding and e.phase == "wind" and not e.boss then
-                    e.phase, e.timer = "recover", .28
+                    e.phase, e.timer, e.ally, e.call_x, e.call_z = "recover", .28, nil, nil, nil
                 end
                 if not attack.victim or dist<attack.victim_distance then attack.victim,attack.victim_distance=e,dist end
                 hits = hits + 1
@@ -108,6 +112,7 @@ function M.step_hero(p, input, dt, world)
         local move = M.technique(kind, p[kind])
         if p.focus >= move.cost then
             p.focus, p.wait, p.last_attack_time = p.focus - move.cost, move.total, move.total
+            move.damage=move.damage*(1+.09*(kind=="spell" and (p.sigil or 0) or (p.blade or 0)))
             p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind, tap=input.tap}
         end
     end
@@ -130,8 +135,20 @@ function M.step_hero(p, input, dt, world)
     end
 end
 
+local function wounded(e,world)
+    local ally,lowest=nil,.94
+    for _,other in ipairs(world.nearby or world.enemies) do
+        if other~=e and other.hp>0 and other.hp/other.def.hp<lowest
+                and (other.x-e.x)^2+(other.z-e.z)^2<9^2 and world.visible(e.x,e.z,other.x,other.z) then
+            ally,lowest=other,other.hp/other.def.hp
+        end
+    end
+    return ally
+end
+
 function M.step_enemy(e, p, dt, world)
     if e.hp <= 0 then return end
+    if e.arrival then e.arrival=math.max(0,e.arrival-dt) end
     e.elapsed, e.hurt = e.elapsed + dt, math.max(0, e.hurt - dt)
     local dx, dz, distance = M.direction(p.x - e.x, p.z - e.z)
     if e.phase == "wind" then
@@ -140,7 +157,29 @@ function M.step_enemy(e, p, dt, world)
         local style = e.def.style
         local dot = e.tx * dx + e.tz * dz
         local reach = e.def.range + .35
-        if distance <= reach and (style == "pulse" or distance <= .7 or dot >= .70)
+        e.heal_x,e.heal_z=nil,nil
+        if e.call_x then
+            e.mark_x,e.mark_z=e.call_x,e.call_z
+            if (p.x-e.call_x)^2+(p.z-e.call_z)^2<2.8^2 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit) end
+            e.call_x,e.call_z=nil,nil
+            e.call_impact=true
+        elseif e.ally then
+            local ally=e.ally
+            if ally.hp>0 and (e.x-ally.x)^2+(e.z-ally.z)^2<=10^2 and world.visible(e.x,e.z,ally.x,ally.z) then
+                e.heal_x,e.heal_z=ally.x,ally.z
+                ally.hp=math.min(ally.def.hp,ally.hp+math.max(6,ally.def.hp*.16))
+            end
+            e.ally=nil
+        elseif style=="mortar" then
+            if (p.x-(e.mark_x or e.x))^2+(p.z-(e.mark_z or e.z))^2<2.8^2 and world.visible(e.x,e.z,p.x,p.z) then
+                M.hero_damage(p,e.def.hit)
+            end
+        elseif style=="lance" then
+            local along=(p.x-e.x)*e.tx+(p.z-e.z)*e.tz
+            local across=math.abs((p.x-e.x)*e.tz-(p.z-e.z)*e.tx)
+            if along>=0 and along<=reach and across<=.88 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit) end
+            e.x,e.z=world.move(e.x,e.z,e.tx*1.6,e.tz*1.6,e.radius)
+        elseif distance <= reach and (style == "pulse" or distance <= .7 or dot >= .70)
             and world.visible(e.x, e.z, p.x, p.z) then
             M.hero_damage(p, e.def.hit)
         end
@@ -149,21 +188,37 @@ function M.step_enemy(e, p, dt, world)
         end
         e.phase, e.timer = "recover", e.def.recover
         world.signal("enemy", e)
+        e.call_impact=nil
     elseif e.phase == "recover" then
         e.timer = e.timer - dt
         if e.timer <= 0 then e.phase = "idle" end
-    elseif e.home_chunk and (p.x-e.home_x)^2+(p.z-e.home_z)^2 > 32^2 then
+    elseif (e.home_chunk or e.story) and (p.x-e.home_x)^2+(p.z-e.home_z)^2 > 32^2 then
         local hx,hz,d=M.direction(e.home_x-e.x,e.home_z-e.z)
         if d>.15 then
             local step=math.min(d,e.def.speed*dt)
             e.ax,e.az=hx,hz
             e.x,e.z=world.move(e.x,e.z,hx*step,hz*step,e.radius)
         end
-    elseif distance < 13 then
+    elseif distance < (e.patrol and 21 or 15) then
         e.ax, e.az = dx, dz
-        if distance <= e.def.range and world.visible(e.x, e.z, p.x, p.z) then
+        local style=e.def.style
+        if style=="mend" then e.ally=wounded(e,world) end
+        if e.ally then
+            e.tx,e.tz=M.direction(e.ally.x-e.x,e.ally.z-e.z)
+            e.phase,e.timer="wind",e.def.wind
+        elseif style=="kite" and distance<4.2 and e.elapsed%(e.def.recover+1.6)>.8 then
+            e.x,e.z=world.move(e.x,e.z,-dx*e.def.speed*dt,-dz*e.def.speed*dt,e.radius)
+        elseif distance <= e.def.range and world.visible(e.x, e.z, p.x, p.z) then
+            -- A pack trades places at the front rather than releasing every wind-up on one frame.
+            if world.attack_slots and world.attack_slots<=0 and not e.boss then return end
+            if world.attack_slots then world.attack_slots=world.attack_slots-1 end
             e.phase, e.timer, e.tx, e.tz = "wind", e.def.wind, dx, dz
+            if style=="mortar" then e.mark_x,e.mark_z=p.x,p.z end
         else
+            if style=="flank" and distance>2.7 and distance<10 then
+                local side=e.id%2==0 and 1 or -1
+                dx,dz=dx*.8+dz*.6*side,dz*.8-dx*.6*side
+            end
             e.x, e.z = world.move(e.x, e.z, dx * e.def.speed * dt, dz * e.def.speed * dt, e.radius)
         end
     end

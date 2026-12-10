@@ -30,3 +30,11 @@
 - [x] 5.1 Draw resource globes, skills, mastery, objectives and target health from live game state.
 - [x] 5.2 Implement desktop move and attack orders, with collision-aware travel and manual cancellation.
 - [x] 5.3 Adapt the title screen, controls and touch layout and verify native and browser gameplay.
+
+## 6. Enemy variety, treasure and exploration fog
+
+- [x] 6.1 Populate nine-room dungeons and story roads with mixed packs, new directional sprite variants and articulated voxel champions.
+- [x] 6.2 Stage visible intercepts during quiet walking and measure the longest encounter gap on fresh and cleared terrain.
+- [x] 6.3 Drop crowns, supplies and equipment, place accessible coffers, and persist collected rewards and equipment.
+- [x] 6.4 Reveal current sight with animated fog and persist discovered map cells by seed and chunk.
+- [x] 6.5 Exercise tactical counters, reward recovery, the reveal animation and native and browser gameplay.

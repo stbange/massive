@@ -42,6 +42,11 @@ end
 
 function M.animate(e,w)
     if not e.root then return end
+    if w.in_sight and not w.in_sight(e.x,e.z) then
+        if not e.hidden then eng.scene.set_pos(e.root,0,-120,0);e.hidden=true end
+        return
+    end
+    e.hidden=false
     local dead, wind = e.hp <= 0, e.phase == "wind"
     local walk = not dead and e.phase == "idle"
     local stride = walk and math.sin(e.elapsed*7.1) or 0
@@ -91,7 +96,7 @@ end
 function M.pick_enemy(w, px, py, minimum)
     local target, best = nil, 1
     for _, e in ipairs(w.enemies) do
-        if e.hp > 0 then
+        if e.hp > 0 and (not w.in_sight or w.in_sight(e.x,e.z)) then
             local h = e.def.size or sprite_height(e.def.sprite)
             local x, y, scale = eng.camera.project(e.x-w.base_x, h*.46, e.z-w.base_z)
             if x then
@@ -130,17 +135,33 @@ local function actor(w, e, kind)
     local index = (atlas[kind] or atlas.raider)*11+row
     local red = e.hurt > 0 and 1.45 or 1
     local cool = e.hurt > 0 and .60 or 1
-    eng.render.draw_sprite(e.x-w.base_x,.035,e.z-w.base_z,2.15,sprite_height(kind),w.assets.tex.actors,red,cool,cool,0,false,
-        {0,index/77,1,(index+1)/77}, math.atan2(-e.ax,-e.az)+math.pi)
+    local texture,uv=w.assets.tex.actors,{0,index/77,1,(index+1)/77}
+    if e.def and e.def.art then
+        local art=e.def.art
+        local y=(math.floor(art/4)*11+row)/33
+        uv={art%4/4,y,(art%4+1)/4,y+1/33}
+        texture=w.assets.tex.warbands
+    end
+    eng.render.draw_sprite(e.x-w.base_x,.035,e.z-w.base_z,2.15,sprite_height(kind),texture,red,cool,cool,0,false,
+        uv, math.atan2(-e.ax,-e.az)+math.pi)
 end
 
 function M.signal(w, event, p, a)
     local sound = event == "enemy" and "impact" or event
+    if event=="enemy" and p.heal_x then sound="loot" end
     eng.audio.play(w.assets.audio[sound], p.x-w.base_x, .8, p.z-w.base_z, 0)
     if event == "dodge" then return end
     local i = w.effect_index % #w.effects + 1
     w.effect_index = i
     local e = w.effects[i]
+    e.burst=nil
+    if event=="enemy" and (p.heal_x or p.def.style=="mortar" or p.call_impact or p.def.style=="pulse") then
+        e.burst=p.heal_x and "heal" or "blast"
+        e.x,e.z=p.heal_x or p.mark_x or p.x,p.heal_z or p.mark_z or p.z
+        e.life,e.reach=.37,p.heal_x and 1.4 or (p.def.style=="pulse" and p.def.range or 2.8)
+        eng.scene.set_pos(e.node,0,-12,0)
+        return
+    end
     local cast = event == "spell"
     local dir_x, dir_z = p.ax, p.az
     local reach = event == "enemy" and p.def.range*.77 or a.move.range*.76
@@ -181,7 +202,7 @@ function M.step(w, p, dt, tx, tz)
     local cue
     for _, e in ipairs(w.enemies) do
         M.animate(e,w)
-        if e.boss and e.hp > 0 and e.phase == "wind" then cue = e end
+        if e.boss and e.hp > 0 and e.phase == "wind" and w.in_sight(e.x,e.z) then cue = e end
     end
     if cue then
         local radius = cue.def.range
@@ -195,17 +216,41 @@ end
 function M.draw(w, p)
     actor(w,p,"hero")
     for _, e in ipairs(w.enemies) do
-        if not e.root then actor(w,e,e.def.sprite) end
-        if e.hp > 0 and e.phase == "wind" then
-            local reach = math.min(7,e.def.range)
-            for i = 1, math.ceil(reach) do
-                eng.render.draw_sprite(e.x-w.base_x+e.tx*i*.86,.085,e.z-w.base_z+e.tz*i*.86,.30,.34,
-                    w.assets.tex.spark,1,.24,.08,0,true)
+        if w.in_sight(e.x,e.z) then
+            if not e.root then actor(w,e,e.def.sprite) end
+            if e.hp>0 and (e.phase=="wind" or (e.arrival or 0)>0) then
+                local style=e.def.style
+                if style=="mortar" or e.ally or e.call_x or (e.arrival or 0)>0 then
+                    local x,z=e.x,e.z
+                    local radius=.9
+                    if style=="mortar" and e.phase=="wind" then x,z,radius=e.mark_x or e.x,e.mark_z or e.z,2.8 end
+                    if e.call_x then x,z,radius=e.call_x,e.call_z,2.8 end
+                    if e.ally then x,z,radius=e.ally.x,e.ally.z,1.15 end
+                    for i=1,12 do
+                        local a=i*math.pi/6+e.elapsed*.55
+                        eng.render.draw_sprite(x-w.base_x+math.cos(a)*radius,.14,z-w.base_z+math.sin(a)*radius,
+                            .34,.43,w.assets.tex.spark,e.ally and .46 or 1,e.ally and .94 or .46,.32,0,true)
+                    end
+                else
+                    local reach=math.min(8,e.def.range)
+                    for i=1,math.ceil(reach) do
+                        eng.render.draw_sprite(e.x-w.base_x+e.tx*i*.86,.085,e.z-w.base_z+e.tz*i*.86,.30,.34,
+                            w.assets.tex.spark,1,.24,.08,0,true)
+                    end
+                end
             end
         end
     end
     for _, e in ipairs(w.effects) do
-        if e.life > 0 then
+        if e.life>0 and e.burst and w.in_sight(e.x,e.z) then
+            local t=1-e.life/.37
+            for i=1,16 do
+                local angle=i*math.pi/8
+                local radius=e.reach*(e.burst=="heal" and 1-t or .2+.8*t)
+                eng.render.draw_sprite(e.x-w.base_x+math.cos(angle)*radius,.14+math.sin(t*math.pi)*.7,e.z-w.base_z+math.sin(angle)*radius,
+                    .58,.75,w.assets.tex.spark,e.burst=="heal" and .48 or 1,e.burst=="heal" and 1 or .57,.33,0,true,nil,nil,1-t)
+            end
+        elseif e.life>0 and not e.burst then
             local color = e.cast and {.38,.72,1} or gold
             local a = math.min(1,e.life*7)
             local step = e.cast and .74 or 1.25

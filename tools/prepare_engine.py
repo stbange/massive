@@ -32,6 +32,7 @@ def main():
     subprocess.run(["git", "apply", "--directory=" + destination.name, "-"],
                    input=patch.encode("utf-8"), cwd=ROOT, check=True)
     shutil.copyfile(ROOT / "native/massive_view.c", destination / "src/massive_view.c")
+    shutil.copyfile(ROOT / "native/veil.frag", destination / "shaders/veil.frag")
 
 
 if __name__ == "__main__":

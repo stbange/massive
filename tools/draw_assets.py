@@ -170,12 +170,23 @@ def voxels():
         children += chunk(b'RGBA', p)
         (ROOT / 'voxels' / f'{name}.vox').write_bytes(b'VOX ' + struct.pack('<I', 150) + chunk(b'MAIN', b'', children))
 
-    bases = {'brute': (101, 111, 67), 'minotaur': (130, 77, 63), 'demon': (92, 50, 85)}
+    bases = {'brute': (101, 111, 67), 'minotaur': (130, 77, 63), 'demon': (92, 50, 85),
+             'bell_ogre': (105, 99, 69), 'glasshorn': (86, 93, 117)}
     for kind, base in bases.items():
         palette = [base, tint(base, .71), tint(base, 1.27), (214, 176, 117), (254, 113, 48)]
         def torso(x, y, z):
+            if kind == 'bell_ogre' and 2 <= x <= 13 and 1 <= z <= 8:
+                return 4 if y in (1, 6, 9) else 2
+            if kind == 'glasshorn' and y > 6 and abs(x-7.5) > 4 and z >= 4:
+                return 3 if (x+y)%3 else 4
             return 1 + (x * 19 + z * 7 + y * 11) % 3 if abs(x-7.5) + abs(z-4.5) < 10 and abs(x-7.5) < 4 + y*.45 else 0
         def head(x, y, z):
+            if kind == 'bell_ogre':
+                if 1 <= x <= 10 and abs(z-3.5) + .25*y < 5 and y < 9:
+                    return 4 if y in (0, 7) or x in (2,9) else 2
+                return 0
+            if kind == 'glasshorn' and y >= 7 and abs(x-5.5) + (y-7)*.7 < 6 and x%3!=1:
+                return 4 if z<5 else 3
             if y >= 7 and (x in (1, 2, 9, 10)) and 2 <= z <= 5 and y <= 8 + abs(x-5.5) / 2:
                 return 4
             if 2 <= x <= 9 and y <= 7 and 1 <= z <= 6:

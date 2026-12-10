@@ -68,4 +68,41 @@ local names={raider="Greyroad Raider",archer="Bowman",warden="Toll Captain",orc=
     minotaur_guard="Vault Sentinel",demon_guard="Ashbound Sentinel",demon="Gate Guardian"}
 for kind,name in pairs(names) do M.enemies[kind].name=name end
 
+-- Each role has a readable silhouette and a counter. Atlas numbers address the external variant sheet.
+local function variant(key,name,art,style,hp,hit,speed,range,wind,recover)
+    M.enemies[key]={name=name,art=art,sprite=key,style=style,hp=hp,hit=hit,speed=speed,
+                    range=range,wind=wind,recover=recover}
+end
+variant("runner","Greyroad Knifeman",0,"flank",17,5,3.8,1.9,.45,.85)
+variant("slinger","Tallow Slinger",1,"mortar",18,9,2.1,10,1.14,1.55)
+variant("pavise","Toll Pavise",2,"guard",32,7,2.25,2.4,.63,1.04)
+variant("stalker","Reed Stalker",3,"kite",33,8,2.9,8,.72,1.10)
+variant("hexer","Fen Bonecaller",4,"mend",33,8,2.4,6,.86,1.40)
+variant("pike","Stockade Pikeman",5,"lance",48,13,2.8,4.2,.82,1.05)
+variant("outrider","Horned Outrider",6,"flank",68,13,4.0,2.2,.46,.88)
+variant("cantor","Vault Cantor",7,"mend",66,13,2.6,7,.94,1.38)
+variant("sapper","Quarry Sapper",8,"mortar",78,19,2.4,11,1.15,1.45)
+variant("harrier","Ashwing Harrier",9,"flank",112,14,4.2,2.5,.43,.70)
+variant("oracle","Glass Oracle",10,"mortar",110,21,2.7,12,1.10,1.26)
+variant("lancer","Cinder Lancer",11,"lance",153,22,3.3,4.8,.78,.95)
+M.enemies.bell_ogre={name="Barrow Bell Ogre",voxel="bell_ogre",size=4.7,style="mend",hp=228,hit=18,speed=2.1,range=6,wind=1.1,recover=1.65}
+M.enemies.glasshorn={name="Glasshorn Colossus",voxel="glasshorn",size=6.4,style="mortar",hp=395,hit=25,speed=2.2,range=12,wind=1.35,recover=1.68}
+
+-- Frontline, pressure and support are chosen independently for each formation.
+M.chapters[1].packs={{"raider","pavise"},{"runner","archer"},{"slinger","runner"}}
+M.chapters[2].packs={{"orc","pike"},{"stalker","pike"},{"hexer","stalker"}}
+M.chapters[3].packs={{"hornling","orc"},{"outrider","sapper"},{"cantor","sapper"}}
+M.chapters[4].packs={{"imp","lancer"},{"harrier","imp"},{"oracle","harrier"}}
+M.chapters[3].champion="bell_ogre"
+M.chapters[4].champion="glasshorn"
+
+function M.pack_member(chapter,roll,slot)
+    local roles=chapter.packs
+    local role=1+(slot-1)%#roles
+    local choices=roles[role]
+    for i=1,role-1 do roll=math.floor(roll/#roles[i]) end
+    local reinforcement=math.floor((slot-1)/#roles)
+    return choices[1+(roll+reinforcement)%#choices]
+end
+
 return M

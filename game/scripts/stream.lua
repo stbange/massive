@@ -5,6 +5,8 @@ local combat=include("scripts/combat.lua")
 local landscape=include("scripts/landscape.lua")
 local view=include("scripts/presentation.lua")
 local content=include("scripts/content.lua")
+local sight=include("scripts/sight.lua")
+local spoils=include("scripts/spoils.lua")
 local M={}
 local region_names={"The Barrow Roads","The Drowned Cloisters","The Undervaults","The Cinder Warrens"}
 
@@ -18,7 +20,7 @@ end
 function M.flush(w)
     local ok=true
     for slot,mask in pairs(w.pending) do
-        if eng.save.write(slot,tostring(mask)) then w.pending[slot]=nil else ok=false end
+        if eng.save.write(slot,type(mask)=="number" and string.format("%.0f",mask) or mask) then w.pending[slot]=nil else ok=false end
     end
     return ok
 end
@@ -26,7 +28,7 @@ end
 function M.record(w)
     for _,e in ipairs(w.enemies) do
         local ch=e.home_chunk
-        if ch and e.hp<=0 and not e.recorded then
+        if ch and not e.patrol and e.hp<=0 and not e.recorded then
             e.recorded=true
             ch.mask=ch.mask+2^(e.id-1)
             w.pending[ch.save_key]=ch.mask
@@ -36,6 +38,7 @@ function M.record(w)
 end
 
 local function unload(w,ch)
+    sight.queue(w,ch)
     if ch.landmark then landscape.clear_landmark(w) end
     for _,e in ipairs(ch.roamers) do detach(e) end
     landscape.clear(ch)
@@ -52,18 +55,27 @@ end
 
 local function populate(ch,plan,chapter)
     local wx,wz=ch.cx*chunks.size,ch.cz*chunks.size
-    for _,i in ipairs({1,6,7}) do
+    local counts={}
+    local function add(i,j,legacy)
         local room=plan.rooms[i]
-        for j=1,2+room.pack%2 do
-            local kind=chapter.small[1+(room.pack+j)%#chapter.small]
-            if j==3 and i==7 and room.tall==3 and chapter.elite then kind=chapter.elite end
-            local id=#ch.roamers+1
-            local x,z=wx+chunks.meters(room.x)+1.4*(j-2),wz+chunks.meters(room.z)+j%2
-            local e=combat.enemy(id,content.enemies[kind],x,z,false)
-            e.room,e.home_chunk=0,ch
-            if math.floor(ch.mask/2^(id-1))%2==1 then e.hp,e.recorded=0,true end
-            ch.roamers[id]=e
-        end
+        local id=#ch.roamers+1
+        local kind=content.pack_member(chapter,room.pack+i,j)
+        if legacy and j==3 and i==7 and room.tall==3 and chapter.elite then kind=chapter.elite end
+        if not legacy and i==9 and j==4 and room.tall%2==0 and chapter.champion then kind=chapter.champion end
+        local x=wx+chunks.meters(room.x)+(legacy and 1.4*(j-2) or (j%3-1)*1.8)
+        local z=wz+chunks.meters(room.z)+(legacy and j%2 or 2.4-math.floor(j/3)*3.1)
+        local e=combat.enemy(id,content.enemies[kind],x,z,false)
+        e.room,e.home_chunk=0,ch
+        if math.floor(ch.mask/2^(id-1))%2==1 then e.hp,e.recorded=0,true end
+        ch.roamers[id]=e
+        counts[i]=j
+    end
+    -- Preserve the original defeated-enemy bit positions in existing saves.
+    for _,i in ipairs({1,6,7}) do
+        for j=1,2+plan.rooms[i].pack%2 do add(i,j,true) end
+    end
+    for i,room in ipairs(plan.rooms) do
+        for j=(counts[i] or 0)+1,4+room.pack%2 do add(i,j,false) end
     end
 end
 
@@ -71,6 +83,10 @@ local function load(w,c,x,z)
     local key=chunks.key(x,z)
     local ch={cx=x,cz=z,key=key,world=w,assets=w.assets,entities={},roamers={},
               offset_x=x*chunks.size-w.base_x,offset_z=z*chunks.size-w.base_z}
+    sight.load(w,ch,c.seed)
+    ch.save_key="roam-"..c.seed.."-"..key
+    local mask=tonumber(w.pending[ch.save_key] or eng.save.read(ch.save_key))
+    ch.mask=mask and mask>=0 and mask<2^46 and mask==math.floor(mask) and mask or 0
     local chapter,area=chunks.site(x,z)
     if chapter then
         ch.landmark,ch.region,ch.indoor=true,chapter,area==2
@@ -79,6 +95,21 @@ local function load(w,c,x,z)
         ch.name=map.chapter.areas[area]
         ch.features={}
         landscape.landmark(ch,map,chapter,area,c.seed)
+        spoils.load_chunk(w,ch,nil,map)
+        local sites={{4,6},{-4,-23},{2,36},{-2,-51}}
+        if ch.indoor then sites[1],sites[2]={map.rooms[1].x+2,map.rooms[1].z-2},{map.rooms[3].x-2,map.rooms[3].z-2} end
+        for g,site in ipairs(sites) do
+            for j=1,4 do
+                local id=#ch.roamers+1
+                local kind=content.pack_member(map.chapter,(g+c.seed)%7,j)
+                local px=x*144+site[1]+(j%2)*1.6
+                local pz=z*144+site[2]+math.floor((j-1)/2)*1.9
+                local e=combat.enemy(id,content.enemies[kind],px,pz,false)
+                e.room,e.home_chunk=0,ch
+                if math.floor(ch.mask/2^(id-1))%2==1 then e.hp,e.recorded=0,true end
+                ch.roamers[id]=e
+            end
+        end
     else
         local plan=chunks.layout(c.seed,x,z)
         ch.rows=plan.rows
@@ -86,9 +117,7 @@ local function load(w,c,x,z)
         ch.name=region_names[ch.region]
         local biome=content.chapters[ch.region]
         ch.voxel=landscape.dungeon(ch,plan,biome,table.remove(w.free_slots))
-        ch.save_key="roam-"..c.seed.."-"..key
-        local mask=w.pending[ch.save_key] or tonumber(eng.save.read(ch.save_key))
-        ch.mask=mask and mask>=0 and mask<512 and mask==math.floor(mask) and mask or 0
+        spoils.load_chunk(w,ch,plan)
         populate(ch,plan,biome)
     end
     w.chunks[key]=ch
@@ -115,6 +144,9 @@ function M.actors(w)
                 end
             end
         end
+    end
+    for _,e in ipairs(w.director.pack) do
+        if e.hp>0 and w.chunks[e.home_chunk.key]==e.home_chunk then enemies[#enemies+1]=e end
     end
     w.enemies=enemies
 end

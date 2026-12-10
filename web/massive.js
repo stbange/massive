@@ -306,11 +306,12 @@ async function setupGame() {
 
 var Module = window.Module = {
   canvas, noInitialRun: true,
-  onCombatHud(life, focus, sword, spell, recovery, dodge, cost, use, map, place, quest, target) {
+  onCombatHud(life, focus, sword, spell, recovery, dodge, cost, use, map, place, quest, target, spoils) {
     const write = (id, value) => { if (el(id).textContent !== value) el(id).textContent = value; };
     write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Sword ${sword}. Spell ${spell}.`);
     write('hud-quest', `${place}. ${quest}`);
     write('hud-target', target);
+    write('hud-loot', spoils);
     if (el('map-button').getAttribute('aria-pressed') !== String(!!map)) el('map-button').setAttribute('aria-pressed', !!map);
     if (!touch) return;
     for (const button of touchActions) {

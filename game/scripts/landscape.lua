@@ -12,6 +12,8 @@ function M.assets(content)
     end
     a.tex.hud = eng.asset.load_texture("assets/ui/hud.png", false)
     a.tex.actors = eng.asset.load_texture("assets/sprites/characters.png", true)
+    a.tex.warbands = eng.asset.load_texture("assets/sprites/warbands.png", true)
+    a.tex.spoils = eng.asset.load_texture("assets/sprites/spoils.png", true)
     a.tex.spark = eng.asset.load_texture("assets/sprites/spark.png", false)
     a.mesh.box = eng.asset.box(1, 1, 1)
     a.mesh.disc = eng.asset.cylinder(.5, .5, 1, 18)
@@ -21,7 +23,7 @@ function M.assets(content)
         a.mesh[name] = eng.asset.load_mesh(path)
         assert(a.mesh[name] > 0, "Missing " .. path)
     end
-    for _, name in ipairs({"sword","spell","dodge","impact","checkpoint","ember"}) do
+    for _, name in ipairs({"sword","spell","dodge","impact","checkpoint","ember","loot"}) do
         a.audio[name] = eng.audio.load("assets/audio/" .. name .. ".wav")
     end
     for _, def in pairs(content.enemies) do

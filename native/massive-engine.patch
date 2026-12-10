@@ -18,7 +18,7 @@
  } eng_camera_t;
  
  typedef struct {
-@@ -173,6 +174,11 @@
+@@ -173,11 +174,18 @@
  eng_water_cfg_t eng_water_default(void);
  eng_sky_config_t eng_sky_default(void);
  eng_camera_t eng_camera_default(void);
@@ -30,9 +30,92 @@
  
  eng_renderer_t *eng_renderer_create(eng_vfs_t *vfs, eng_asset_cache_t *assets, int width, int height);
  void eng_renderer_destroy(eng_renderer_t *r);
+ bool eng_renderer_resize(eng_renderer_t *r, int width, int height);
+ 
++/* A 32-by-32 streamed visibility field, previous and next opacity bytes per ground cell. */
++void eng_renderer_set_sight(eng_renderer_t *r, float x, float z, float cell, const uint8_t *opacity);
+ void eng_renderer_set_pipeline(eng_renderer_t *r, eng_pipeline_mode_t mode);
+ eng_pipeline_mode_t eng_renderer_get_pipeline(const eng_renderer_t *r);
+ 
 --- a/src/eng_render.c
 +++ b/src/eng_render.c
-@@ -820,7 +820,7 @@
+@@ -53,6 +53,10 @@
+     eng_shader_t sh_skybox;
+     eng_shader_t sh_water;
+     eng_shader_t sh_post;
++    eng_shader_t sh_veil;
++    GLuint sight_tex;
++    eng_vec3_t sight_grid;
++    float sight_updated;
+ 
+     GLuint fs_vao;
+     GLuint fs_vbo;
+@@ -332,6 +336,7 @@
+     ok &= eng_shader_load_vfs(&r->sh_shadow, r->vfs, "shaders/shadow.vert", "shaders/shadow.frag");
+     ok &= eng_shader_load_vfs(&r->sh_skybox, r->vfs, "shaders/skybox.vert", "shaders/skybox.frag");
+     ok &= eng_shader_load_vfs(&r->sh_water, r->vfs, "shaders/water.vert", "shaders/water.frag");
++    ok &= eng_shader_load_vfs(&r->sh_veil, r->vfs, "shaders/post.vert", "shaders/veil.frag");
+     ok &= eng_shader_load_vfs(&r->sh_post, r->vfs, "shaders/post.vert", "shaders/post.frag");
+     return ok;
+ }
+@@ -514,6 +519,8 @@
+     eng_shader_destroy(&r->sh_skybox);
+     eng_shader_destroy(&r->sh_water);
+     eng_shader_destroy(&r->sh_post);
++    eng_shader_destroy(&r->sh_veil);
++    if (r->sight_tex) gl->DeleteTextures(1, &r->sight_tex);
+     if (r->fallback_white_tex) gl->DeleteTextures(1, &r->fallback_white_tex);
+     if (r->fallback_norm_tex) gl->DeleteTextures(1, &r->fallback_norm_tex);
+     if (r->fallback_cube_tex) gl->DeleteTextures(1, &r->fallback_cube_tex);
+@@ -554,6 +561,47 @@
+         }
+     }
+     return NULL;
++}
++
++void eng_renderer_set_sight(eng_renderer_t *r, float x, float z, float cell, const uint8_t *opacity) {
++    if (!r) return;
++    const eng_gl_api_t *gl = eng_gl();
++    /* GL_RG8 stores the opacity at the beginning and end of the dissolve step. */
++    const GLenum rg = 0x8227u, rg8 = 0x822bu;
++    gl->ActiveTexture(ENG_GL_TEXTURE0);
++    if (!r->sight_tex) r->sight_tex = make_tex2d(32, 32, rg8, rg, ENG_GL_UNSIGNED_BYTE, ENG_GL_LINEAR);
++    gl->BindTexture(ENG_GL_TEXTURE_2D, r->sight_tex);
++    gl->TexSubImage2D(ENG_GL_TEXTURE_2D, 0, 0, 0, 32, 32, rg, ENG_GL_UNSIGNED_BYTE, opacity);
++    r->sight_updated = r->time;
++    r->sight_grid = eng_v3(x, z, cell);
++}
++
++static void draw_exploration_veil(eng_renderer_t *r, const eng_mat4_t *view, const eng_mat4_t *proj, const int rect[4]) {
++    if (!r->sight_tex) return;
++    eng_mat4_t vp = eng_mat4_mul(proj, view), inv;
++    if (!eng_mat4_invert(&vp, &inv)) return;
++    const eng_gl_api_t *gl = eng_gl();
++    gl->BindFramebuffer(ENG_GL_FRAMEBUFFER, r->hdr_fbo);
++    gl->Viewport(rect[0], rect[1], rect[2], rect[3]);
++    gl->Disable(ENG_GL_SCISSOR_TEST);
++    gl->Disable(ENG_GL_STENCIL_TEST);
++    gl->Disable(ENG_GL_DEPTH_TEST);
++    gl->Disable(ENG_GL_CULL_FACE);
++    gl->DepthMask(ENG_GL_FALSE);
++    gl->Enable(ENG_GL_BLEND);
++    gl->BlendFunc(ENG_GL_SRC_ALPHA, ENG_GL_ONE_MINUS_SRC_ALPHA);
++    eng_shader_bind(&r->sh_veil);
++    eng_shader_set_mat4(&r->sh_veil, "u_inv_vp", &inv);
++    eng_shader_set_v3(&r->sh_veil, "u_grid", r->sight_grid);
++    eng_shader_set_float(&r->sh_veil, "u_time", r->time);
++    eng_shader_set_float(&r->sh_veil, "u_blend", eng_clampf((r->time-r->sight_updated)/0.14f, 0.0f, 1.0f));
++    gl->ActiveTexture(ENG_GL_TEXTURE0);
++    gl->BindTexture(ENG_GL_TEXTURE_2D, r->sight_tex);
++    eng_shader_set_int(&r->sh_veil, "u_sight", 0);
++    gl->BindVertexArray(r->fs_vao);
++    gl->DrawArrays(ENG_GL_TRIANGLES, 0, 6);
++    gl->Disable(ENG_GL_BLEND);
++    gl->DepthMask(ENG_GL_TRUE);
+ }
+ 
+ void eng_renderer_set_pipeline(eng_renderer_t *r, eng_pipeline_mode_t mode) { if (r) r->pipeline = mode; }
+@@ -820,7 +868,7 @@
      eng_shader_set_v4(sh, "u_fb_depth", (eng_vec4_t){
          1.0f / (float)(r->internal_w > 0 ? r->internal_w : 1),
          1.0f / (float)(r->internal_h > 0 ? r->internal_h : 1),
@@ -41,7 +124,7 @@
          z_far > 1.0f ? z_far : 500.0f
      });
      eng_shader_set_mat4(sh, "u_light_vp", light_vp);
-@@ -1150,7 +1150,9 @@
+@@ -1150,7 +1198,9 @@
              }
          }
          eng_mesh_data_t smd;
@@ -52,7 +135,7 @@
              uint32_t eff_tid = (tid == 0 && is_sph) ? r->soft_particle_tex : tid;
              const eng_gpu_tex_t *gt = eng_asset_get_texture(r->assets, eff_tid);
              gl->ActiveTexture(ENG_GL_TEXTURE0);
-@@ -1481,7 +1483,7 @@
+@@ -1481,7 +1531,7 @@
      if (view_count > ENG_MAX_VIEWPORTS) view_count = ENG_MAX_VIEWPORTS;
      const eng_gl_api_t *gl = eng_gl();
      bool xr_on = (xr != NULL && eng_xr_is_active(xr));
@@ -61,7 +144,7 @@
  
      int iw = r->internal_w, ih = r->internal_h;
      gl->Disable(ENG_GL_BLEND);
-@@ -1523,7 +1525,10 @@
+@@ -1523,7 +1573,10 @@
              if (!xe) continue;
              view = xe->view;
              proj = xe->proj;
@@ -73,7 +156,7 @@
              if (vp_rect[2] <= 0 || vp_rect[3] <= 0) {
                  vp_rect[0] = (pass == 0) ? 0 : (iw / 2);
                  vp_rect[1] = 0;
-@@ -1549,12 +1554,8 @@
+@@ -1549,12 +1602,8 @@
              eng_vec3_t up = eng_quat_rotate_v3(cam->rot, eng_v3(0.0f, 1.0f, 0.0f));
              view = eng_mat4_look_at(cam->pos, eng_v3_add(cam->pos, fwd), up);
              float aspect = (float)vp_rect[2] / (float)vp_rect[3];
@@ -88,7 +171,15 @@
              if (pass == 0) {
                  eng_mat4_t vp0 = eng_mat4_mul(&proj, &view);
                  (void)eng_mat4_invert(&vp0, &primary_inv_vp);
-@@ -1609,6 +1610,7 @@
+@@ -1563,6 +1612,7 @@
+ 
+         render_pocket_recursive(r, scene, portals, cam->pocket_id, &view, &proj,
+                                 eye_pos, zn, zf, vp_rect, vp_rect, 0, ENG_ENTITY_NULL, &light_vp, has_shadow);
++        draw_exploration_veil(r, &view, &proj, vp_rect);
+     }
+ 
+     /* Draw crisp divider lines between split-screen viewports */
+@@ -1609,6 +1659,7 @@
      const eng_camera_t *c0 = &views[0].cam;
      float zn0 = c0->z_near > 0.001f ? c0->z_near : 0.08f;
      float zf0 = c0->z_far > 1.0f ? c0->z_far : 500.0f;
@@ -369,7 +460,7 @@
  }
  static int l_cam_get(lua_State *L) {
      eng_runtime_t *rt = get_rt(L);
-@@ -1085,7 +1204,59 @@
+@@ -1085,7 +1204,68 @@
          ENG_SPRITE_BILLBOARD_Y,
          lua_toboolean(L, 11) != 0
      };
@@ -385,9 +476,9 @@
 +#ifdef __EMSCRIPTEN__
 +#include <emscripten.h>
 +EM_JS(void, web_hud_status, (int life, int focus, int sword, int spell, int wait, int dodge, int cost, int use, int map,
-+                             const char *place, const char *objective, const char *target), {
++                             const char *place, const char *objective, const char *target, const char *spoils), {
 +    if (Module['onCombatHud']) Module['onCombatHud'](life, focus, sword, spell, wait, dodge, cost, use, map,
-+        UTF8ToString(place), UTF8ToString(objective), UTF8ToString(target));
++        UTF8ToString(place), UTF8ToString(objective), UTF8ToString(target), UTF8ToString(spoils));
 +})
 +#endif
 +static int l_render_hud_status(lua_State *L) {
@@ -395,10 +486,19 @@
 +    web_hud_status((int)luaL_checkinteger(L,1), (int)luaL_checkinteger(L,2), (int)luaL_checkinteger(L,3),
 +        (int)luaL_checkinteger(L,4), (int)luaL_checkinteger(L,5), (int)luaL_checkinteger(L,6),
 +        (int)luaL_checkinteger(L,7), lua_toboolean(L,8), lua_toboolean(L,9), luaL_checkstring(L,10),
-+        luaL_checkstring(L,11), luaL_checkstring(L,12));
++        luaL_checkstring(L,11), luaL_checkstring(L,12), luaL_optstring(L,13,""));
 +#else
 +    (void)L;
 +#endif
++    return 0;
++}
++static int l_render_sight(lua_State *L) {
++    float x = chk_f(L, 1), z = chk_f(L, 2), cell = chk_f(L, 3);
++    size_t length;
++    const char *mask = luaL_checklstring(L, 4, &length);
++    if (length != 32 * 32 * 2 || !isfinite(x) || !isfinite(z) || !(cell > 0 && cell <= 64))
++        return luaL_error(L, "Invalid exploration visibility grid");
++    eng_renderer_set_sight(get_rt(L)->renderer, x, z, cell, (const uint8_t *)mask);
 +    return 0;
 +}
 +static int l_render_hud_tiles(lua_State *L) {
@@ -429,7 +529,7 @@
      return 0;
  }
  static int l_render_draw_text(lua_State *L) {
-@@ -1138,7 +1309,10 @@
+@@ -1138,7 +1318,10 @@
      luaL_checktype(L, 1, LUA_TTABLE);
      int sx = (int)luaL_optinteger(L, 2, 8), sy = (int)luaL_optinteger(L, 3, 8), sz = (int)luaL_optinteger(L, 4, 8);
      float vs = opt_f(L, 5, 0.5f);
@@ -441,7 +541,7 @@
      eng_voxel_chunk_t *chunk = &rt->dungeon_chunks[slot];
      eng_voxel_chunk_init(chunk, sx, sy, sz, vs);
      rt->dungeon_chunk_valid[slot] = true;
-@@ -1153,7 +1327,9 @@
+@@ -1153,7 +1336,9 @@
      eng_voxel_from_ascii(chunk, layers, nl);
      eng_mesh_data_t md;
      eng_voxel_build_mesh(chunk, &md);
@@ -452,7 +552,7 @@
      eng_mesh_data_free(&md);
      rt->voxel_meshes[slot] = id;
      lua_pushinteger(L, id);
-@@ -1324,7 +1500,7 @@
+@@ -1324,7 +1509,7 @@
      }
  
      uint32_t bid = eng_physics_add_body(rt->physics, &bd);
@@ -461,7 +561,7 @@
          rt->body_map[rt->body_map_count++] = (ent_body_map_t){e, bid};
      }
      lua_pushinteger(L, bid);
-@@ -1480,7 +1656,7 @@
+@@ -1480,7 +1665,7 @@
          ibd.density = 900.0f;
          ibd.voxel_chunk = &rt->dungeon_chunks[islot];
          uint32_t ibid = eng_physics_add_body(rt->physics, &ibd);
@@ -470,7 +570,7 @@
              rt->body_map[rt->body_map_count++] = (ent_body_map_t){ient, ibid};
          }
  
-@@ -1791,6 +1967,12 @@
+@@ -1791,6 +1976,12 @@
      lua_pushinteger(L, eng_audio_synth_retro(get_rt(L)->audio, &sd));
      return 1;
  }
@@ -483,7 +583,7 @@
  static int l_audio_play(lua_State *L) {
      eng_voice_desc_t vd = eng_voice_default_desc((uint32_t)luaL_checkinteger(L, 1));
      if (!lua_isnoneornil(L, 2)) {
-@@ -1867,6 +2049,30 @@
+@@ -1867,6 +2058,30 @@
      return 1;
  }
  
@@ -514,7 +614,7 @@
  static int l_mod_on(lua_State *L) {
      eng_runtime_t *rt = get_rt(L);
      const char *ev = luaL_checkstring(L, 1);
-@@ -3591,8 +3797,11 @@
+@@ -3591,8 +3806,11 @@
      {"math",      "range",            l_math_range,            "(lo: number, hi: number): number", "Return deterministic float in [lo, hi]"},
      {"math",      "clamp",            l_math_clamp,            "(x: number, lo: number, hi: number): number", "Clamp scalar"},
      {"math",      "dist3",            l_math_dist3,            "(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number", "3D Euclidean distance"},
@@ -526,7 +626,7 @@
      {"input",     "axis2d",           l_input_axis,            "(neg_x: string, pos_x: string, neg_y: string, pos_y: string): number, number", "2D normalized input vector"},
      {"input",     "inject",           l_input_inject,          "(action: string, down: boolean)", "Inject deterministic virtual input for playtests"},
      {"input",     "set_mouse_lock",   l_input_set_mouse_lock,  "(locked: boolean): boolean", "Request or release relative mouse pointer lock (ESC unlocks)"},
-@@ -3625,7 +3834,17 @@
+@@ -3625,7 +3843,18 @@
      {"scene",     "set_wetness",      l_scene_set_wetness,     "(ent: number, wetness: number)", "Set physical porous wetting darkening and gloss (0..1)"},
      {"scene",     "dump_json",        l_scene_dump_json,       "(): string", "Compact JSON entity snapshot for diagnostics"},
      {"camera",    "set",              l_cam_set,               "(x: number, y: number, z: number, pitch?: number, yaw?: number, roll?: number, pocket?: integer)", "Set active camera pose & pocket"},
@@ -538,13 +638,14 @@
 +    {"camera",    "size",             l_cam_size,             "(): integer, integer", "Logical window dimensions"},
 +    {"input",     "menu_state",       l_input_menu_state,     "(): boolean, boolean, boolean", "Menu pause, confirmed new campaign and native guide state"},
 +    {"input",     "pointer",          l_input_pointer,        "(): number?, number?", "Desktop pointer in logical screen coordinates"},
-+    {"render",    "hud_status",       l_render_hud_status,    "(life, focus, sword, spell, recovery, dodge, cost, use, map, place, objective, target)", "Publish accessible HUD values to the web host"},
++    {"render",    "hud_status",       l_render_hud_status,    "(life, focus, sword, spell, recovery, dodge, cost, use, map, place, objective, target, spoils)", "Publish accessible HUD values to the web host"},
++    {"render",    "sight",           l_render_sight,         "(x, z, cell_size, opacity_bytes)", "Upload a bounded exploration mask for all views"},
 +    {"render",    "hud_tiles",        l_render_hud_tiles,     "(atlas: integer, tiles: table)", "Draw a screen-space atlas batch in logical pixels"},
 +    {"camera",    "width",            l_cam_width,             "(): integer", "Get the logical window width for HUD wrapping"},
      {"camera",    "get",              l_cam_get,               "(): number, number, number, integer", "Return camera x, y, z, pocket_id"},
      {"camera",    "set_split",        l_cam_set_split,         "(count: integer, layout?: string)", "Configure 1..4 split-screen viewports (vertical|horizontal|top2_bot1|grid4) and split keyboard"},
      {"camera",    "set_viewport",     l_cam_set_viewport,      "(idx: integer, x: number, y: number, w: number, h: number)", "Set normalized top-left viewport rectangle for view 1..4"},
-@@ -3649,8 +3868,8 @@
+@@ -3649,8 +3878,8 @@
      {"asset",     "box",              l_asset_box,             "(w?: number, h?: number, d?: number): integer", "Create procedural box GPU mesh"},
      {"asset",     "sphere",           l_asset_sphere,          "(radius?: number, rings?: integer, sectors?: integer): integer", "Create procedural sphere GPU mesh"},
      {"asset",     "cylinder",         l_asset_cylinder,        "(r_bot?: number, r_top?: number, height?: number, slices?: integer): integer", "Create cylinder/cone GPU mesh"},
@@ -555,7 +656,7 @@
      {"asset",     "load_texture",     l_asset_load_tex,        "(vpath: string, nearest?: boolean): integer", "Load PNG/JPG texture from VFS"},
      {"asset",     "load_cubemap",     l_asset_load_cubemap,    "(faces: table, nearest?: boolean): integer", "Load 6-face skybox cubemap {px,nx,py,ny,pz,nz} from VFS"},
      {"portal",    "link",             l_portal_link,           "(src_ent: number, dst_ent: number, w: number, h: number, scale_ratio?: number, passable?: boolean, bidir?: boolean): integer", "Link portals across pockets"},
-@@ -3702,6 +3921,7 @@
+@@ -3702,6 +3931,7 @@
      {"anim",      "ik_two_bone",      l_anim_ik_two_bone,      "(ent: number, hip: integer, knee: integer, ankle: integer, tx: number, ty: number, tz: number): boolean", "Solve analytical 2-bone limb IK"},
      {"anim",      "ik_fabrik",        l_anim_ik_fabrik,        "(ent: number, chain_bones: table, tx: number, ty: number, tz: number, iters?: integer): boolean", "Solve multi-joint FABRIK chain IK"},
      {"audio",     "synth",            l_audio_synth,           "(wave?: string, freq_start?: number, dur?: number, freq_end?: number): integer", "Synthesize retro ADSR sound clip"},
@@ -563,7 +664,7 @@
      {"audio",     "play",             l_audio_play,            "(clip_id: integer, x?: number, y?: number, z?: number, pocket?: integer): integer", "Play 2D or cross-portal 3D spatial sound"},
      {"ai",        "set_grid",         l_ai_set_grid,           "(pocket: integer, cell_size: number, w: integer, d: integer, walk_tbl?: table): boolean", "Register walkable NavGrid"},
      {"ai",        "find_path",        l_ai_find_path,          "(p0: integer, x0: number, y0: number, z0: number, p1: integer, x1: number, y1: number, z1: number): table", "Portal-traversing A* pathfinding"},
-@@ -3725,6 +3945,7 @@
+@@ -3725,6 +3955,7 @@
      {"save",      "read",             l_save_read,             "(slot: string): string|nil", "Read versioned ENGB save slot"},
      {"i18n",      "set_lang",         l_i18n_set,              "(lang: string): boolean", "Switch active localization language"},
      {"i18n",      "t",                l_i18n_t,                "(key: string): string", "Translate UTF-8 key with fallback"},
@@ -571,7 +672,7 @@
      {"mod",       "on",               l_mod_on,                "(event: string, fn: function)", "Register sandboxed mod event hook"},
      {"mod",       "emit",             l_mod_emit,              "(event: string, payload?: any)", "Emit event to active mods"},
      {"capture",   "screenshot",       l_capture_screenshot,    "(rel_path?: string): boolean", "Save PNG screenshot inside captures/ directory"},
-@@ -3932,6 +4153,8 @@
+@@ -3932,6 +4163,8 @@
      lua_newtable(L);
      lua_newtable(L);
      lua_setfield(L, -2, "state");
@@ -580,7 +681,7 @@
      lua_setfield(L, -2, "game");
  
      /* Self-reference _G inside sandbox */
-@@ -3986,6 +4209,7 @@
+@@ -3986,6 +4219,7 @@
      if (rt->mod_dir_buf[0]) eng_vfs_mount(rt->vfs, rt->mod_dir_buf, 20, false);
  
      eng_platform_config_t pcfg = eng_platform_default_config();
@@ -588,7 +689,7 @@
      pcfg.width = c.width > 0 ? c.width : 640;
      pcfg.height = c.height > 0 ? c.height : 480;
      pcfg.headless = c.headless || c.is_server;
-@@ -4002,6 +4226,19 @@
+@@ -4002,6 +4236,19 @@
      eng_input_bind_key(rt->input, "jump", SDL_SCANCODE_SPACE);
      eng_input_bind_key(rt->input, "fire", SDL_SCANCODE_RETURN);
      eng_input_bind_key(rt->input, "interact", SDL_SCANCODE_E);
@@ -608,7 +709,7 @@
      eng_input_bind_mouse_button(rt->input, "fire", 1);
      /* Local 3-player cooperative keyboard bindings (WASD+E, IJKL+U, Arrows+Return) + Tab/C/V/1/2/4 */
      eng_input_bind_key(rt->input, "p1_up", SDL_SCANCODE_W);
-@@ -4028,7 +4265,7 @@
+@@ -4028,7 +4275,7 @@
      rt->xr = eng_xr_create();
      rt->assets = eng_asset_cache_create(rt->vfs);
      rt->renderer = eng_renderer_create(rt->vfs, rt->assets, pcfg.width, pcfg.height);
@@ -617,7 +718,7 @@
      rt->portals = eng_portal_sys_create();
      rt->physics = eng_physics_create();
      eng_physics_set_fluid_sampler(rt->physics, rt_sample_water_fluid_cb, rt);
-@@ -4165,6 +4402,7 @@
+@@ -4165,6 +4412,7 @@
      eng_input_destroy(rt->input);
      eng_platform_destroy(rt->plat);
      eng_vfs_destroy(rt->vfs);
@@ -625,7 +726,7 @@
      free(rt);
  }
  
-@@ -4478,7 +4716,7 @@
+@@ -4478,7 +4726,7 @@
  
      /* Advance procedural IK gaits on rigged animals & NPCs */
      for (size_t i = 0; i < rt->visual_count; i++) {
@@ -634,7 +735,7 @@
          if (v->has_rig) {
              v->gait_phase += dt;
              eng_anim_step_gait(&v->skel, &v->gait, v->gait_phase, v->gait_speed, &v->pose);
-@@ -4517,7 +4755,7 @@
+@@ -4517,7 +4765,7 @@
      }
  
      for (size_t i = 0; i < rt->visual_count; i++) {
@@ -643,7 +744,7 @@
          if (!eng_ecs_alive(eng_scene_ecs(rt->scene), v->ent) || v->mesh_id == 0) continue;
          const eng_mat4_t *wm = eng_scene_get_world_matrix(rt->scene, v->ent);
          if (!wm) continue;
-@@ -4547,6 +4785,7 @@
+@@ -4547,6 +4795,7 @@
      }
  
      rt->hud_text_count = 0;
@@ -651,7 +752,7 @@
      if (!call_sandbox_fn(rt, "draw", 0, 0.0f, err_buf, err_cap)) return false;
  
      /* Flush queued HUD labels/bars */
-@@ -4565,6 +4804,11 @@
+@@ -4565,6 +4814,11 @@
      return true;
  }
  

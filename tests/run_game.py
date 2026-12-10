@@ -2,6 +2,7 @@
 """Run seeded playtests with isolated checkpoint folders."""
 
 import argparse
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,11 +25,17 @@ def main():
             tests += [(seed, ['--test', 'tests/campaign.lua', '--max-frames', '60000']) for seed in (42,43,44,45)]
             tests.append((42, ['--test', 'tests/stress.lua', '--max-frames', '90']))
             tests.append((42, ['--test', 'tests/interface.lua', '--max-frames', '1850']))
+            tests += [(seed, ['--test', 'tests/pace.lua', '--max-frames', '4900']) for seed in (42,43,59)]
             tests.append((42, ['--test', 'tests/streaming.lua', '--max-frames', '2800']))
         for i, (seed, flags) in enumerate(tests):
             target = Path(tmp) / str(i)
             shutil.copytree(ROOT / 'game', target, ignore=shutil.ignore_patterns('saves', 'user_saves'))
             subprocess.run([*base, '--game', str(target), '--seed', str(seed), *flags], check=True, timeout=360)
+            if 'tests/pace.lua' in flags:
+                report = (target / 'saves/pace-report.engb').read_bytes()
+                measured = re.search(rb'PACE seed [^\x00]+? s', report)
+                assert measured, 'Missing measured encounter interval'
+                print(measured[0].decode(), flush=True)
 
 
 if __name__ == '__main__':

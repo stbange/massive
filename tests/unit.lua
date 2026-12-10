@@ -469,6 +469,8 @@ do
     new_game=true;update(.02);new_game=false;assert(S.journey.seed~=42 and not S.world.map_open)
 end
 
+assert(loadfile("tests/warbands.lua"))()(open,definition,rules,visual)
+
 debug.sethook()
 local output=assert(io.open(arg[1],'w'))
 for file, hits in pairs(marks) do

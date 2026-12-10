@@ -23,6 +23,14 @@ Clear a story site and interact at its gold marker to advance the objective. Fol
 
 The world grows in 144-meter chunks. Each generated dungeon chunk has nine connected chambers, branching passages and entrances that meet its neighbors. Crossing into a new chunk saves a travel checkpoint. Returning restores its layout and the roaming enemies you defeated stay cleared. Press R twice or open **Menu → New seed** and confirm to begin a different campaign.
 
+## Encounters and treasure
+
+Each procedural dungeon chunk contains **36–45 enemies** spread across nine rooms. Story landmarks have four additional guard posts. Packs combine frontline fighters with specialists. A knifeman circles your flank, a pikeman commits to a straight thrust, and a sapper marks the ground before the blast. Bonecallers and cantors can heal a wounded ally during an interruptible channel. The Barrow Bell Ogre and Glasshorn Colossus bring these tactics to the larger voxel enemies. On quiet stretches, patrols intercept your route and signal their arrival.
+
+Every defeated enemy leaves crowns and supplies. Three coffers per chunk hold larger rewards. Walk near a coffer to open it and near the spilled loot to collect it. Iron edges strengthen swords, ember seals strengthen spells, and grave wards reduce incoming damage. The strongest piece of each type equips automatically. Use an opened coffer to spend 12 crowns and refill Life and Focus.
+
+Layered ash fog parts around what the hero can see. The map remembers explored ground and discovered coffers. Enemies stay visible and targetable only while in sight. Your purse, equipment, uncollected loot and explored terrain persist for each campaign seed.
+
 ## Native and web builds
 
 Initialize the pinned engine and prepare Massive's additions. CMake builds the C11 SDL3 and OpenGL runtime.
@@ -53,6 +61,7 @@ The web build loads assets relative to its page and stores checkpoints in Indexe
 ## Edit the game
 
 - `game/scripts/content.lua` defines chapter palettes, story motives and enemies. `campaign.lua` connects the story sites, `chunks.lua` generates the dungeon layouts, and `stream.lua` loads terrain and encounters as the hero moves.
+- `content.lua` defines pack roles and variant art. `encounters.lua` controls travel pacing, `spoils.lua` handles drops and coffers, and `sight.lua` tracks exploration. `tools/draw_encounters.py` rebuilds the external warband and loot art.
 - `game/scripts/hud.lua` lays out the combat interface. `tools/draw_hud.py` rebuilds its external atlas using Pillow and the fonts in `web/fonts/`.
 - `game/assets/` contains the sprite atlas, textures, OBJ props, articulated voxel parts and WAV sounds. Content edits take effect when the game restarts. Web distributables use `manifest.json` to fetch the external files.
 - `game/saves/` contains two alternating campaign checkpoints and a small record for each chunk with defeated roaming enemies. Back up the folder to keep a native campaign.
@@ -67,7 +76,7 @@ python3 build-engine/.agents/skills/engine-conformity-check/scripts/check_confor
 python3 tests/run_game.py build-native/engine
 ```
 
-GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
+GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, three measured out-and-back patrol routes, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
 
 ## Licenses
 
