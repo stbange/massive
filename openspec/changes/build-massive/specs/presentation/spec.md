@@ -31,3 +31,26 @@ The web build SHALL show touch movement, primary attack selection, dodge and int
 #### Scenario: Enter and leave VR
 - **WHEN** a compatible headset starts and ends an immersive session
 - **THEN** the same campaign can be played from the diorama and returned to the flat view
+
+### Requirement: Gothic combat interface
+The game SHALL present Life and Focus as labeled, live resource globes, show actionable skills and their availability, and distinguish the current objective from the health of a targeted foe. Native and browser builds SHALL load the interface art from the game folder.
+
+#### Scenario: Read a fight
+- **WHEN** a hero takes damage, spends Focus, dodges, or practices a skill
+- **THEN** the globes, cooldowns and mastery indicators reflect the gameplay values
+- **AND** a targeted living enemy shows its name and remaining health
+
+#### Scenario: Issue a mouse command
+- **WHEN** a desktop player clicks reachable ground or a living enemy
+- **THEN** the hero walks to the destination or approaches and strikes the target
+- **AND** manual movement or a dodge cancels the command
+
+#### Scenario: Use a smaller screen
+- **WHEN** touch controls are active
+- **THEN** the resource display leaves room for movement, readable primary-attack selection, dodge and interaction
+- **AND** tapping a control does not issue a field command
+
+#### Scenario: Consult the area map
+- **WHEN** a player opens the area map with M, the minimap, the gamepad Back button or the mobile Map control
+- **THEN** it shows nearby foes, the hero and story markers on the current chunk's generated passages or authored roads, walls and crossings
+- **AND** closing the map returns to the same scene

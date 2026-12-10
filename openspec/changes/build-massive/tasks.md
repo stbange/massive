@@ -24,3 +24,9 @@
 - [x] 4.2 Stream terrain, collision and encounters with bounded resources and a floating origin.
 - [x] 4.3 Connect campaign landmarks on foot and restore exploration checkpoints and cleared encounters.
 - [x] 4.4 Verify connectivity, resource reuse, campaign travel, native gameplay and the web build in Chromium.
+
+## 5. Gothic combat interface
+
+- [x] 5.1 Draw resource globes, skills, mastery, objectives and target health from live game state.
+- [x] 5.2 Implement desktop move and attack orders, with collision-aware travel and manual cancellation.
+- [x] 5.3 Adapt the title screen, controls and touch layout and verify native and browser gameplay.

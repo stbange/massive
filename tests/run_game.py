@@ -23,6 +23,7 @@ def main():
         if not args.quick:
             tests += [(seed, ['--test', 'tests/campaign.lua', '--max-frames', '60000']) for seed in (42,43,44,45)]
             tests.append((42, ['--test', 'tests/stress.lua', '--max-frames', '90']))
+            tests.append((42, ['--test', 'tests/interface.lua', '--max-frames', '1850']))
             tests.append((42, ['--test', 'tests/streaming.lua', '--max-frames', '2800']))
         for i, (seed, flags) in enumerate(tests):
             target = Path(tmp) / str(i)

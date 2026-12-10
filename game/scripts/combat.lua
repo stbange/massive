@@ -1,5 +1,7 @@
 local M = {}
 local cos, sqrt, abs = math.cos, math.sqrt, math.abs
+M.max_life, M.max_focus, M.dodge_delay = 100,68,.9
+local thresholds={0,8,26,62}
 local angles = {.51, .93, 1.27, 1.64}
 
 function M.direction(dx, dz)
@@ -14,10 +16,14 @@ function M.screen(x, y)
 end
 
 function M.rank(xp)
-    if xp >= 62 then return 3 end
-    if xp >= 26 then return 2 end
-    if xp >= 8 then return 1 end
+    for i=#thresholds,2,-1 do if xp>=thresholds[i] then return i-1 end end
     return 0
+end
+
+function M.practice(xp)
+    local i=M.rank(xp)+1
+    if i==#thresholds then return 1 end
+    return (xp-thresholds[i])/(thresholds[i+1]-thresholds[i])
 end
 
 function M.technique(kind, xp)
@@ -31,7 +37,7 @@ function M.technique(kind, xp)
 end
 
 function M.hero(x, z, s)
-    return {x=x, z=z, ax=0, az=-1, mx=0, mz=0, hp=100, focus=68, sword=s.sword,
+    return {x=x, z=z, ax=0, az=-1, mx=0, mz=0, hp=M.max_life, focus=M.max_focus, sword=s.sword,
             spell=s.spell, wait=0, evade=0, dodge=0, invuln=0, hurt=0, elapsed=0, last_aim=false}
 end
 
@@ -65,6 +71,7 @@ function M.hit_enemies(p, attack, enemies, visible)
                 if not guarding and e.phase == "wind" and not e.boss then
                     e.phase, e.timer = "recover", .28
                 end
+                if not attack.victim or dist<attack.victim_distance then attack.victim,attack.victim_distance=e,dist end
                 hits = hits + 1
             end
         end
@@ -77,7 +84,7 @@ function M.step_hero(p, input, dt, world)
     p.elapsed = p.elapsed + dt
     p.evade, p.dodge = math.max(0, p.evade - dt), math.max(0, p.dodge - dt)
     p.hurt, p.invuln = math.max(0, p.hurt - dt), math.max(0, p.invuln - dt)
-    p.wait, p.focus = math.max(0, p.wait - dt), math.min(68, p.focus + dt * 13)
+    p.wait, p.focus = math.max(0, p.wait - dt), math.min(M.max_focus, p.focus + dt * 13)
     local dx, dz = input.mx, input.mz
     p.mx, p.mz = dx, dz
     if input.ax then
@@ -87,7 +94,7 @@ function M.step_hero(p, input, dt, world)
         p.ax, p.az = M.direction(dx, dz)
     end
     if input.dodge and p.dodge == 0 then
-        p.evade, p.dodge = .25, .90
+        p.evade, p.dodge = .25, M.dodge_delay
         p.roll_x, p.roll_z = dx, dz
         if dx == 0 and dz == 0 then p.roll_x, p.roll_z = p.ax, p.az end
         p.attack = nil
@@ -100,7 +107,7 @@ function M.step_hero(p, input, dt, world)
         local kind = input.cast and "spell" or "sword"
         local move = M.technique(kind, p[kind])
         if p.focus >= move.cost then
-            p.focus, p.wait = p.focus - move.cost, move.total
+            p.focus, p.wait, p.last_attack_time = p.focus - move.cost, move.total, move.total
             p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind, tap=input.tap}
         end
     end

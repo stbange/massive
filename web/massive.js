@@ -13,6 +13,7 @@ let xrSession = null;
 let feedbackTimer;
 const held = new Map();
 const stickResets = [];
+const touchActions = document.querySelectorAll('.actions button');
 const attackButtons = document.querySelectorAll('[data-attack]');
 let primaryAttack = 'sword';
 let groundAttackArmed = false;
@@ -28,6 +29,7 @@ function feedback(message) {
 function showError(message) {
   const status = el('status');
   el('entrance').hidden = false;
+  document.body.removeAttribute('data-playing');
   el('play').disabled = true;
   status.textContent = message;
   status.setAttribute('role', 'alert');
@@ -65,6 +67,7 @@ function setTouch(value) {
   const active = running && touch && !xrSession;
   document.body.toggleAttribute('data-touch', touch);
   el('touch').hidden = !active;
+  el('map-button').hidden = !running || !!xrSession || (!touch && theater.clientWidth >= 870);
   el('touch-toggle').setAttribute('aria-pressed', touch);
   if (running) Module._eng_web_set_touch_active(Number(active));
   if (!active) releaseAll();
@@ -129,6 +132,7 @@ function bindTouch() {
     const tapped = !fieldPointer.dragged && !moved(event);
     fieldPointer = null;
     if (!tapped) return;
+    if (el('map-button').getAttribute('aria-pressed') === 'true') { pulse('map'); return; }
     const rect = canvas.getBoundingClientRect();
     const x = 2 * (event.clientX - rect.left) / rect.width - 1;
     const y = 1 - 2 * (event.clientY - rect.top) / rect.height;
@@ -145,6 +149,9 @@ function bindTouch() {
     });
   }
   document.querySelectorAll('[data-action]').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      if (event.detail === 0) pulse(button.dataset.action);
+    });
     button.addEventListener('pointerdown', (event) => {
       if (held.has(button)) return;
       event.preventDefault();
@@ -167,7 +174,10 @@ function bindTouch() {
 }
 
 function resize() {
-  if (running && !xrSession) Module._eng_web_resize(Math.round(theater.clientWidth), Math.round(theater.clientHeight));
+  if (running && !xrSession) {
+    el('map-button').hidden = !touch && theater.clientWidth >= 870;
+    Module._eng_web_resize(Math.round(theater.clientWidth), Math.round(theater.clientHeight));
+  }
 }
 
 async function enterXR() {
@@ -263,8 +273,14 @@ async function setupGame() {
   const resume = fs.analyzePath(`${saveDirectory}/massive-a.engb`).exists || fs.analyzePath(`${saveDirectory}/massive-b.engb`).exists;
   el('status').textContent = persistent ? '' : 'Browser storage is unavailable. Progress lasts until you close this tab.';
   el('play').firstChild.textContent = resume ? 'Continue journey ' : 'Begin journey ';
+  if (resume) {
+    el('menu-chapter').textContent = 'Campaign';
+    el('menu-region').textContent = 'Your journey';
+    el('menu-story').textContent = 'Return to your last checkpoint.';
+  }
   el('play').disabled = false;
   el('play').addEventListener('click', () => {
+    document.body.setAttribute('data-playing', '');
     const seedArg = new URLSearchParams(location.search).get('seed');
     const seed = /^[1-9][0-9]{0,9}$/.test(seedArg || '') && Number(seedArg) <= 2147483646
       ? seedArg : String(crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1);
@@ -281,7 +297,7 @@ async function setupGame() {
     el('fullscreen').hidden = !theater.requestFullscreen;
     el('new-seed').hidden = false;
     el('touch-toggle').hidden = !(coarse.matches || navigator.maxTouchPoints > 0);
-    Module._eng_web_toggle_help();
+    el('tools-button').hidden = false;
     setTouch(touch);
     if (!persistent) feedback('Browser storage is unavailable. Checkpoints last for this tab.');
     navigator.xr?.isSessionSupported('immersive-vr').then((supported) => { el('xr').hidden = !supported; }).catch(() => {});
@@ -290,6 +306,22 @@ async function setupGame() {
 
 var Module = window.Module = {
   canvas, noInitialRun: true,
+  onCombatHud(life, focus, sword, spell, recovery, dodge, cost, use, map, place, quest, target) {
+    const write = (id, value) => { if (el(id).textContent !== value) el(id).textContent = value; };
+    write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Sword ${sword}. Spell ${spell}.`);
+    write('hud-quest', `${place}. ${quest}`);
+    write('hud-target', target);
+    if (el('map-button').getAttribute('aria-pressed') !== String(!!map)) el('map-button').setAttribute('aria-pressed', !!map);
+    if (!touch) return;
+    for (const button of touchActions) {
+      const level = button.dataset.attack ? recovery : (button.dataset.action === 'jump' ? dodge : 0);
+      if (button.dataset.recovery !== String(level)) {
+        button.dataset.recovery = level;
+        button.style.setProperty('--recovery', `${level * 12.5}%`);
+      }
+      button.toggleAttribute('data-unavailable', button.dataset.attack === 'spell' && focus < cost || button.dataset.action === 'interact' && !use);
+    }
+  },
   printErr(message) {
     console.warn(message);
     if (/Runtime error|Boot (error|failed)|Aborted/.test(message)) showError(message);
@@ -299,13 +331,40 @@ var Module = window.Module = {
 };
 
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-el('new-seed').addEventListener('click', () => { action('restart', true); action('restart', false); canvas.focus(); });
+const guide = el('guide');
+let confirmSeed = false;
+function pulse(name) { action(name, true); action(name, false); }
+function openGuide() {
+  if (guide.open) return;
+  releaseAll();
+  action('_menu_pause', true);
+  guide.showModal();
+}
+for (const id of ['menu-controls','tools-button']) el(id).addEventListener('click', openGuide);
+el('close-guide').addEventListener('click', () => guide.close());
+guide.addEventListener('close', () => {
+  action('_menu_pause', false);
+  confirmSeed = false;
+  el('new-seed').textContent = 'New seed';
+  if (running) canvas.focus({preventScroll:true});
+});
+el('new-seed').addEventListener('click', () => {
+  if (confirmSeed) { guide.close(); action('_menu_pause',false); pulse('new_campaign'); }
+  else { confirmSeed = true; el('new-seed').textContent = 'Confirm new seed'; }
+});
+el('map-button').addEventListener('click', () => { pulse('map'); canvas.focus({preventScroll:true}); });
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'KeyH' && running && !xrSession && !event.repeat) {
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (guide.open) guide.close(); else openGuide();
+  }
+}, true);
 el('fullscreen').addEventListener('click', () => {
-  const request = document.fullscreenElement ? document.exitFullscreen() : theater.requestFullscreen();
+  const request = document.fullscreenElement ? document.exitFullscreen() : el('shell').requestFullscreen();
   request.catch((error) => feedback(`Fullscreen is unavailable. ${error.message}`));
   canvas.focus();
 });
-el('touch-toggle').addEventListener('click', () => { setTouch(!touch); canvas.focus(); });
+el('touch-toggle').addEventListener('click', () => { setTouch(!touch); guide.close(); });
 el('xr').addEventListener('click', enterXR);
 new ResizeObserver(resize).observe(theater);
 setTouch(touch);

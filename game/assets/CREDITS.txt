@@ -1,9 +1,14 @@
 Massive — art and audio
 
-The original Massive textures, sprite atlas, models, voxel parts, sound effects and game captures are licensed under Creative Commons Attribution 4.0 International.
+The original Massive textures, sprite atlas, models, voxel parts, sound effects, combat interface illustrations, game captures and Ashwick title painting are licensed under Creative Commons Attribution 4.0 International.
 
 Creator and attribution: Massive contributors, stbange/massive
 Source: https://github.com/stbange/massive
 License: https://creativecommons.org/licenses/by/4.0/
 
 The stbange/engine runtime and its bundled third-party components carry their own notices. See ENGINE_LICENSE and ENGINE_THIRD_PARTY_NOTICES.md in the distribution.
+
+The title painting was created for Massive using OpenAI image generation. The original interface illustrations and sigil are by Massive contributors.
+
+Cinzel by Natanael Gama and Source Sans 3 by Adobe are licensed under the SIL Open Font License 1.1. The interface atlas includes glyphs rendered from these fonts. The font licenses are in assets/ui/ in the game folder.
+Font sources: https://github.com/google/fonts/tree/main/ofl/cinzel and https://github.com/adobe-fonts/source-sans

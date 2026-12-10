@@ -3,36 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101513">
-  <meta name="description" content="Massive is a retro 3D dungeon crawler. Pursue the raiders who burned your farm and build power through practice.">
+  <meta name="theme-color" content="#171411">
+  <meta name="description" content="Pursue the raiders who burned Ashwick Farm in Massive, a gothic action dungeon crawler set in an endless world.">
   <title>Massive</title>
   <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="massive.css">
 </head>
 <body>
-  <main>
+  <main id="shell">
     <header class="masthead">
-      <a class="wordmark" href="./" aria-label="Massive home"><span class="sigil" aria-hidden="true"></span> MASSIVE</a>
+      <div class="wordmark"><img src="favicon.png" alt=""><span>Massive</span></div>
       <nav aria-label="Game tools">
-        <button id="new-seed" type="button" hidden>New seed</button>
-        <button id="touch-toggle" type="button" aria-pressed="false" hidden>Touch</button>
+        <button id="map-button" type="button" hidden>Map</button>
         <button id="xr" type="button" hidden>Enter VR</button>
         <button id="fullscreen" type="button" hidden>Fullscreen</button>
+        <button class="tools-button" id="tools-button" type="button" aria-label="Game menu" hidden><i aria-hidden="true"></i>Menu</button>
       </nav>
     </header>
     <section class="theater" id="theater" aria-label="Massive game">
       <canvas id="canvas" tabindex="0" aria-label="Game field"></canvas>
       <div id="entrance" class="entrance">
+        <div class="corners" aria-hidden="true"></div>
         <div class="entrance-copy">
-          <h1>The Toll Road</h1>
-          <p>They came for the farm. Follow their tracks across the ford.</p>
-          <button type="button" class="play" id="play" disabled>Begin journey <span aria-hidden="true">↗</span></button>
+          <div class="chapter"><span></span><b id="menu-chapter">Chapter I</b><span></span></div>
+          <h1>Massive</h1>
+          <h2 id="menu-region">The Toll Road</h2>
+          <p id="menu-story">They came for the farm. Follow their tracks across the ford.</p>
+          <button type="button" class="play" id="play" disabled>Begin journey <span aria-hidden="true">⟶</span></button>
+          <button class="text-button" id="menu-controls" type="button">Controls</button>
           <p id="status" role="status">Preparing the game…</p>
         </div>
+        <a class="credits" href="credits.txt">Credits</a>
       </div>
+      <div class="sr-only" aria-label="Combat status"><p id="hud-vitals" aria-live="off"></p><p id="hud-target"></p><p id="hud-quest" aria-live="polite"></p></div>
       <p id="feedback" class="feedback" role="status" hidden></p>
       <div id="touch" aria-label="Touch controls" hidden>
-        <div id="move-stick" class="stick" role="group" aria-label="Movement joystick"><span></span><b>MOVE</b></div>
+        <div class="belt-guard" aria-hidden="true"></div>
+        <div id="move-stick" class="stick" role="group" aria-label="Movement joystick"><span></span><b>Move</b></div>
         <div class="actions">
           <p id="attack-hint" role="status">Tap an enemy</p>
           <button data-attack="sword" type="button" aria-pressed="true">Sword</button>
@@ -42,13 +49,15 @@
         </div>
       </div>
     </section>
-    <footer>
-      <ul class="controls" aria-label="Keyboard and mouse controls">
-        <li><kbd>WASD</kbd> Move</li><li><kbd>Mouse</kbd> Aim</li><li><kbd>LMB</kbd> Sword</li>
-        <li><kbd>Q</kbd> Spell</li><li><kbd>Space</kbd> Dodge</li><li><kbd>E</kbd> Interact</li>
-      </ul>
-      <a href="credits.txt">Credits</a>
-    </footer>
+    <dialog id="guide" aria-labelledby="guide-title">
+      <div class="guide-head"><h2 id="guide-title">Field guide</h2><button id="close-guide" aria-label="Close field guide" type="button">×</button></div>
+      <section class="guide-desktop"><h3>Keyboard &amp; mouse</h3>
+        <dl><dt>Move or strike a foe</dt><dd>Left click</dd><dt>Move directly</dt><dd>W A S D</dd><dt>Swing in place</dt><dd>1 / Enter</dd><dt>Cast a spell</dt><dd>RMB / Q / 2</dd><dt>Dodge</dt><dd>Space</dd><dt>Interact</dt><dd>E</dd><dt>Area map</dt><dd>M</dd></dl>
+      </section>
+      <section class="guide-touch"><h3>Touch</h3><p>Move with the stick. Tap a foe to attack. To strike empty ground, tap Sword or Spell, then tap the field.</p></section>
+      <section><h3>Gamepad</h3><p>Left stick moves. Right stick aims. West strikes, right shoulder casts, south dodges, east interacts. Back opens the area map.</p></section>
+      <div class="guide-tools"><button id="new-seed" type="button" hidden>New seed</button><button id="touch-toggle" type="button" aria-pressed="false" hidden>Touch controls</button><a href="credits.txt">Credits</a></div>
+    </dialog>
   </main>
   <script src="massive.js"></script>
   <script src="engine.js" async></script>

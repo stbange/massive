@@ -18,6 +18,7 @@ function M.prepare(w, hero, landscape)
         w.markers[i] = landscape.spawn(w,"objective-ring","ring",nil,0,-10,0,1.28,1,1.28,gold,false,0,.8)
     end
     w.aim_mark = landscape.spawn(w,"aim-mark","ring",nil,0,-10,0,.18,1,.18,green,false,0,.36)
+    w.target_mark = landscape.spawn(w,"target-ring","ring",nil,0,-10,0,1,1,1,{.92,.38,.26},false,0,.48)
     w.enemy_ring = landscape.spawn(w,"enemy-windup","ring",nil,0,-10,0,1,1,1,ember,false,0,.55)
 end
 
@@ -87,20 +88,25 @@ local function sprite_height(kind)
     return kind == "imp" and 1.85 or 2.45
 end
 
-function M.touch_target(w, px, py, forced)
+function M.pick_enemy(w, px, py, minimum)
     local target, best = nil, 1
     for _, e in ipairs(w.enemies) do
         if e.hp > 0 then
             local h = e.def.size or sprite_height(e.def.sprite)
             local x, y, scale = eng.camera.project(e.x-w.base_x, h*.46, e.z-w.base_z)
             if x then
-                local rx = math.max(17, scale*(e.def.size and h*.48 or 1.08) + 4)
-                local ry = math.max(17, scale*h*.47 + 4)
+                local rx = math.max(minimum, scale*(e.def.size and h*.48 or 1.08) + 4)
+                local ry = math.max(minimum, scale*h*.47 + 4)
                 local score = ((px-x)/rx)^2 + ((py-y)/ry)^2
                 if score < best then target, best = e, score end
             end
         end
     end
+    return target
+end
+
+function M.touch_target(w, px, py, forced)
+    local target=M.pick_enemy(w,px,py,17)
     if target then return {x=target.x, z=target.z, target=target} end
     if forced then
         local x, z = eng.camera.ground_at(px, py, .04)
@@ -160,6 +166,14 @@ function M.step(w, p, dt, tx, tz)
     local mark = p.view_span * .018
     eng.scene.set_scale(p.mark,mark,1,mark)
     eng.scene.set_pos(w.aim_mark,tx and tx-w.base_x or 0,tx and .09 or -10,tz and tz-w.base_z or 0)
+    local target=w.target
+    if target and target.hp>0 and p.hp>0 then
+        local radius=math.max(.83,target.radius*1.35)
+        eng.scene.set_pos(w.target_mark,target.x-w.base_x,.085,target.z-w.base_z)
+        eng.scene.set_scale(w.target_mark,radius,1,radius)
+    else
+        eng.scene.set_pos(w.target_mark,0,-10,0)
+    end
     for i, marker in ipairs(w.markers) do
         local exit=w.at_quest and not w.finished and w.map.exits[i]
         eng.scene.set_pos(marker,exit and exit[1]-w.base_x or 0,exit and .11 or -10,exit and exit[2]-w.base_z or 0)
@@ -216,33 +230,16 @@ function M.draw(w, p)
     end
 end
 
-function M.hud(w, p, journey, combat, line, note)
-    local m = w.map
-    local width = eng.camera.width()
-    local max_chars = math.max(24, math.min(88, math.floor((width-34)/8)))
-    local y = 16
-    local function label(text)
-        while #text > max_chars do
-            local cut = text:sub(1,max_chars+1):match("^.*() ") or max_chars+1
-            eng.render.draw_text(text:sub(1,cut-1),18,y)
-            text = text:sub(cut):gsub("^ +", "")
-            y = y+28
+-- Keep vital signs beside the hero in the seated diorama, visible to both eyes.
+function M.xr_vitals(w,p)
+    for i,f in ipairs({p.hp/100,p.focus/68}) do
+        eng.render.draw_sprite(p.x-w.base_x,2.7+i*.23,p.z-w.base_z,2.1,.16,w.assets.tex.hud,.12,.1,.09,0,false,{.991,.005,.995,.012})
+        if f>0 then
+            local offset=(1-f)*.74
+            eng.render.draw_sprite(p.x-w.base_x-offset,2.72+i*.23,p.z-w.base_z-offset,2.1*f,.13,w.assets.tex.hud,
+                i==1 and .85 or .22,i==1 and .20 or .53,i==1 and .14 or .97,0,false,{.991,.005,.995,.012})
         end
-        eng.render.draw_text(text,18,y)
-        y = y+28
     end
-    label(w.region_name:upper() .. "  /  " .. string.format("%02d",journey.chapter))
-    label(line)
-    local health = math.ceil(p.hp)
-    local focus = math.floor(p.focus)
-    local sword, spell = combat.rank(p.sword)+1, combat.rank(p.spell)+1
-    if width < 600 then
-        label(string.format("HP %d  FOCUS %02d  SWORD %d  SPELL %d",health,focus,sword,spell))
-    else
-        local hearts = string.rep("=",math.ceil(health/10)) .. string.rep("-",10-math.ceil(health/10))
-        label(string.format("HP [%s] %d   FOCUS %02d   SWORD %d   SPELL %d",hearts,health,focus,sword,spell))
-    end
-    if note then label(note) end
 end
 
 return M

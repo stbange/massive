@@ -5,6 +5,8 @@ local combat = include("scripts/combat.lua")
 local landscape = include("scripts/landscape.lua")
 local presentation = include("scripts/presentation.lua")
 local stream = include("scripts/stream.lua")
+local hud = include("scripts/hud.lua")
+local navigation = include("scripts/navigation.lua")
 local S = game.state
 local derive = eng.gen.seed_derive
 
@@ -58,6 +60,7 @@ local function load_area(c)
     local w=S.world
     stream.clear(w)
     S.journey=c
+    w.target,w.recent,w.map_open,w.target_time,w.can_use=nil,nil,false,0,false
     local m=activate(c)
     local p=combat.hero(c.x or m.start[1],c.z or m.start[2],c)
     S.hero,S.banner,S.banner_time=p,nil,0
@@ -100,6 +103,7 @@ function init()
     end
     w.signal=function(event,p,a)
         presentation.signal(w,event,p,a)
+        if a and a.victim then w.recent,w.target_time=a.victim,2.5 end
         if a and a.hits>0 and not stream.record(w) then save_warning() end
     end
     S.world = w
@@ -122,7 +126,7 @@ local function checkpoint()
     eng.audio.play(w.assets.audio.checkpoint,p.x-w.base_x,.5,p.z-w.base_z,0)
     campaign.advance(c,S.exit)
     activate(c)
-    p.hp,p.focus=100,68
+    p.hp,p.focus=combat.max_life,combat.max_focus
     store()
 end
 
@@ -136,7 +140,7 @@ local function evaluate(w,p)
     end
     if active == 0 and w.alive > 0 then
         S.wave = math.min(#w.map.rooms,S.wave+1)
-        p.hp, p.focus = math.min(100,p.hp+35),68
+        p.hp, p.focus = math.min(combat.max_life,p.hp+35),combat.max_focus
         S.banner, S.banner_time = "Encounter cleared. Health recovered.", 2
     end
     w.alive = alive
@@ -151,6 +155,10 @@ local function evaluate(w,p)
 end
 
 function update(dt)
+    local paused,new_game,guide=eng.input.menu_state()
+    S.world.guide=guide
+    if new_game then restart();return end
+    if paused then return end
     local p, w, c = S.hero, S.world, S.journey
     S.clock = S.clock + dt
     S.banner_time = math.max(0,S.banner_time-dt)
@@ -160,25 +168,70 @@ function update(dt)
         if S.restart_time > 0 or c.victory then restart(); return end
         S.restart_time = 3.5
     end
+    local touch, tap_x, tap_y, spell, forced = eng.input.attack_tap()
+    local px,py=eng.input.pointer()
+    local width,height=eng.camera.size()
+    local point=not touch and eng.input.pressed("point")
+    local hx,hy=touch and tap_x or px,touch and tap_y or py
+    local ui=hx and hud.hit(width,height,touch,w.map_open,hx,hy)
+    local clicked=point or tap_x~=nil
+    if eng.input.pressed("map") or (clicked and (ui=="map" or w.map_open)) then
+        w.map_open=not w.map_open
+        if clicked then ui="bar" end
+    end
+    w.touch=touch
+    local sx,sy=eng.input.aim_axis()
+    if eng.input.player_has_gamepad(1) and (not px or sx*sx+sy*sy>.075) then w.gamepad=true end
+    if touch or point or (px and (px~=w.mouse_x or py~=w.mouse_y)) then w.gamepad=false end
+    w.mouse_x,w.mouse_y=px,py
+    if point and ui==4 then interact=true end
     if p.hp <= 0 then
         if interact then load_area(campaign.load(eng.save.read) or c) end
         return
     end
     local mx, my = eng.input.axis2d("left","right","down","up")
     local dx,dz = combat.screen(mx,my)
-    local input = {mx=dx,mz=dz,dodge=eng.input.pressed("jump")}
-    local tx, tz
-    local touch, px, py, spell, forced = eng.input.attack_tap()
+    local input = {mx=dx,mz=dz,dodge=eng.input.pressed("jump") or (point and ui==3)}
+    local tx,tz,hover
+    w.target_time=math.max(0,w.target_time-dt)
     if touch then
-        p.last_aim = false
-        if px then
-            input.tap = presentation.touch_target(w,px,py,forced)
-            if input.tap then input.cast, input.sword = spell, not spell end
+        p.last_aim,p.order=false,nil
+        if tap_x and not ui and not w.map_open then
+            input.tap=presentation.touch_target(w,tap_x,tap_y,forced)
+            if input.tap then
+                input.cast,input.sword=spell,not spell
+                w.recent,w.target_time=input.tap.target,2.5
+            end
         end
     else
-        input.ax,input.az,input.direct,tx,tz = presentation.aim(w,p,combat,dx,dz)
-        input.cast,input.sword = eng.input.down("cast"),eng.input.down("fire")
+        if not ui then input.ax,input.az,input.direct,tx,tz=presentation.aim(w,p,combat,dx,dz) end
+        input.hold=eng.input.down("point")
+        input.cast=eng.input.down("cast") or eng.input.pressed("cast") or (point and ui==2)
+        input.sword=((eng.input.down("fire") or eng.input.pressed("fire")) and not (point or input.hold))
+            or (point and ui==1)
+        if px and not ui and not w.map_open and not w.gamepad then hover=presentation.pick_enemy(w,px,py,9) end
+        if point and px and not ui and not w.map_open then
+            local x,z=eng.camera.ground_at(px,py,.04)
+            if hover then p.order={target=hover,x=hover.x,z=hover.z}
+            elseif x then
+                x,z=x+w.base_x,z+w.base_z
+                p.order={x=x,z=z}
+                if w.at_quest and w.alive==0 then
+                    for i,exit in ipairs(w.map.exits) do
+                        if distance2(x,z,exit[1],exit[2])<3.7^2 then p.order.use=i end
+                    end
+                end
+            end
+        end
+        if p.order and p.order.use and p.order.use==S.exit and mx==0 and my==0
+                and not (input.dodge or input.sword or input.cast) then
+            interact,p.order=true,nil
+        end
+        local notice=navigation.step(w,p,input,dt,combat)
+        if notice then S.banner,S.banner_time=notice,1.3 end
+        if p.order then tx,tz=p.order.x,p.order.z end
     end
+    w.target=hover or (p.order and p.order.target) or (w.target_time>0 and w.recent) or nil
     combat.step_hero(p,input,dt,w)
     local crossed=stream.sync(w,p,c)
     for _,e in ipairs(w.enemies) do
@@ -194,6 +247,12 @@ function update(dt)
     end
     if not c.victory then evaluate(w,p) end
     presentation.camera(w,p,math.max(c.chapter,r+1,s+1),dt)
+    w.can_use=S.exit~=nil and w.alive==0 and not c.victory
+    if not w.target then
+        for _,e in ipairs(w.enemies) do
+            if e.boss and e.hp>0 and distance2(p.x,p.z,e.x,e.z)<18^2 then w.target=e;break end
+        end
+    end
     presentation.step(w,p,dt,tx,tz)
     if S.clock - S.ambient >= 1.8 then
         S.ambient = S.clock
@@ -216,7 +275,7 @@ function draw()
     if S.banner_time > 0 then note = S.banner end
     if S.restart_time > 0 then note = "Press New seed again to replace this campaign." end
     if p.hp <= 0 then
-        line, note = "You fell. Interact to return to the checkpoint.", "The road and your saved mastery will be restored."
+        line, note = "Return to the last checkpoint.", nil
     elseif c.victory then
         line=campaign.ending(c,w.map.motive)
         note=note or "The roads beyond the gate are open."
@@ -232,5 +291,5 @@ function draw()
         line = w.map.objective .. string.format("  [%d left]",w.alive)
     end
     presentation.draw(w,p)
-    presentation.hud(w,p,c,combat,line,note)
+    if eng.xr.is_active() then presentation.xr_vitals(w,p) else hud.draw(w,p,c,combat,line,note) end
 end

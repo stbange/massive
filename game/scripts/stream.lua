@@ -77,9 +77,11 @@ local function load(w,c,x,z)
         local site={seed=c.seed,chapter=chapter,area=area,choice=c.choice}
         local map=campaign.layout(content,site,eng.gen.seed_derive)
         ch.name=map.chapter.areas[area]
+        ch.features={}
         landscape.landmark(ch,map,chapter,area,c.seed)
     else
         local plan=chunks.layout(c.seed,x,z)
+        ch.rows=plan.rows
         ch.region,ch.indoor=plan.region,plan.region>=3
         ch.name=region_names[ch.region]
         local biome=content.chapters[ch.region]

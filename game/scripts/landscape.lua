@@ -10,6 +10,7 @@ function M.assets(content)
         a.tex[name] = eng.asset.load_texture(path, false)
         assert(a.tex[name] > 0, "Missing " .. path)
     end
+    a.tex.hud = eng.asset.load_texture("assets/ui/hud.png", false)
     a.tex.actors = eng.asset.load_texture("assets/sprites/characters.png", true)
     a.tex.spark = eng.asset.load_texture("assets/sprites/spark.png", false)
     a.mesh.box = eng.asset.box(1, 1, 1)
@@ -38,6 +39,9 @@ function M.assets(content)
 end
 
 function M.spawn(w, name, mesh, material, x, y, z, sx, sy, sz, color, solid, yaw, emissive)
+    if w.features and (solid or name=="bridge-deck" or name=="riverbed") then
+        w.features[#w.features+1]={x=x,z=z,w=sx,h=sz,water=name=="river-collision" or name=="riverbed",bridge=name=="bridge-deck"}
+    end
     local e = eng.scene.spawn(name)
     w.entities[#w.entities + 1] = e
     eng.scene.set_pos(e, x+(w.offset_x or 0), y, z+(w.offset_z or 0))
@@ -61,6 +65,9 @@ end
 
 local function strip(w, tex, x1, z1, x2, z2, width, tint, elevation)
     local dx, dz = x2 - x1, z2 - z1
+    if w.features then
+        w.features[#w.features+1]={path=true,x=x1,z=z1,dx=dx,dz=dz,w=width}
+    end
     box(w, tex, tex, (x1+x2)/2, elevation, (z1+z2)/2, width, .06,
         math.sqrt(dx*dx + dz*dz), tint, false, math.atan2(dx, dz) * 180 / math.pi)
 end

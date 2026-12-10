@@ -1,7 +1,8 @@
 -- Run with Lua 5.1 from the repository root.
 local marks, saves, presses, held = {}, {}, {}, {}
-local sprites, lines = 0, {}
-local canvas_width = 1280
+local sprites, tiles, status = 0, {}, {}
+local canvas_width,canvas_height = 1280,720
+local pointer_x,pointer_y,paused,new_game,xr,gamepad
 local entity_id = 0
 local nodes,voxel_count={},0
 local axis_x, axis_y, mouse_x, mouse_z, wall_hit, refuse_save
@@ -28,7 +29,7 @@ end
 local function read(slot) return saves[slot] end
 
 eng = {
-    mod = {include=include}, gen = {seed_derive=derive}, xr = services(),
+    mod = {include=include}, gen = {seed_derive=derive}, xr = services({is_active=function() return xr end}),
     asset = services({load_texture=entity, load_mesh=entity, box=entity, cylinder=entity,
         voxel_ascii=function(_,_,_,_,_,slot)
             if slot==0 then voxel_count=voxel_count+1; slot=voxel_count end
@@ -38,15 +39,16 @@ eng = {
     scene = services({spawn=entity, despawn=function(id) nodes[id]=nil end,
         set_pos=function(id,x,y,z) nodes[id]={x,y,z} end,
         get_pos=function(id) return unpack(nodes[id]) end}),
-    camera = services({width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end,
+    camera = services({size=function() return canvas_width,canvas_height end,width=function() return canvas_width end, mouse_ground=function() return mouse_x,mouse_z end,
         project=function(...) if project_point then return project_point(...) end end,
         ground_at=function(...) if ground_point then return ground_point(...) end end}),
     render = services({add_light=entity, draw_sprite=function() sprites=sprites+1 end,
-        draw_text=function(text) lines[#lines+1]=text end}),
+        hud_tiles=function(_,items) tiles=items end, hud_status=function(...) status={...} end}),
     fx = services({spawn=entity,skies=assert(loadfile('engine/lua/eng/fx.lua'))().skies}), particles = services(),
     physics = {add_body=entity, slide_move=function(_,x,_,z,dx,dz) return x+dx,z+dz end,
         raycast=function() return wall_hit end},
-    input = {pressed=function(a) return presses[a] == true end,
+    input = {pointer=function() return pointer_x,pointer_y end,menu_state=function() return paused,new_game,paused end,
+        player_has_gamepad=function() return gamepad end,pressed=function(a) return presses[a] == true end,
         down=function(a) return held[a] == true end,
         axis2d=function() return axis_x or 0, axis_y or 0 end,
         attack_tap=function() if tap then return touch, unpack(tap) end return touch end,
@@ -216,11 +218,10 @@ include('scripts/main.lua')
 init()
 update(.016)
 draw()
-assert(#lines==3 and sprites>0)
+assert(#tiles>50 and sprites>0 and status[1]==100 and status[2]==68)
 canvas_width=390
-local previous=#lines
 draw()
-assert(#lines-previous==4 and lines[#lines]:match('SPELL 1'))
+assert(#tiles>30 and status[3]==1 and status[4]==1 and status[10]=="Ashwick Farm")
 canvas_width=1280
 local S=game.state
 
@@ -318,11 +319,25 @@ for chapter=1,4 do
         update(.02)
         draw()
         local exit_x,exit_z=h.x,h.z
-        presses.interact=true
+        if chapter==1 and area==2 then
+            -- Use the second tollhouse marker by clicking it, including manual cancellation.
+            pointer_x,pointer_y=830,390
+            ground_point=function() return exit_x-w.base_x,exit_z-w.base_z end
+            presses.point,presses.jump=true,true
+            update(.02)
+            assert(S.journey.chapter==chapter and not h.order)
+            presses.jump=false
+            h.evade,h.dodge=0,0
+            exit_x,exit_z=h.x,h.z
+        else
+            presses.interact=true
+        end
         update(.02)
-        presses.interact=false
+        presses.interact,presses.point=false,false
+        pointer_x,pointer_y,ground_point=nil,nil,nil
         assert(S.hero==h and S.world==w and h.x==exit_x and h.z==exit_z,
             "Claiming a story marker keeps the hero in the same scene and position")
+        if chapter==1 and area==2 then assert(S.journey.chapter==2 and S.journey.choice==2) end
         draw()
         if chapter==4 and area==2 then
             assert(S.journey.victory)
@@ -396,6 +411,62 @@ do
     assert(S.hero.hp==100 and S.hero.x==snapshot.x and S.hero.z==snapshot.z)
     assert(S.world.chunks[chunks.key(-6,4)].roamers[1].hp==0)
     assert(not story.decode("M2:42:1:1:0:0:0:0:4:0:0:1099511627776"))
+end
+
+-- Exercise mouse orders, UI hit-testing, both map layouts and accessibility values.
+assert(loadfile('tests/navigation.lua'))()(include('scripts/navigation.lua'),rules,definition,story.new(42))
+do
+    assert(rules.practice(4)==.5 and rules.practice(17)==.5 and rules.practice(62)==1)
+    local ui=include('scripts/hud.lua')
+    local w,p=open(1,1,0)
+    p.hp,p.focus,p.sword,p.spell=47,3,8,26
+    p.wait,p.dodge=.24,.56
+    update(.01);draw()
+    assert(status[1]==47 and status[2]==3 and status[3]==2 and status[4]==3 and status[5]>0 and status[6]>0)
+    local function fill_y(source)
+        for _,q in ipairs(tiles) do if q[5]==source and q[7]==128 then return q[6] end end
+    end
+    assert(fill_y(128)>59 and fill_y(256)>95,'Liquids recede from the top of each globe')
+    local last=p.elapsed
+    paused=true;update(.5);draw();assert(p.elapsed==last and w.guide);paused=false
+    pointer_x,pointer_y=1200,300
+    ground_point=function() return p.x+6,p.z end
+    -- A mouse click can begin and end between game frames. Both bindings see the edge.
+    presses.point,presses.fire=true,true
+    update(.03);assert(p.order and not p.attack)
+    presses.point,presses.fire=false,false
+    presses.jump=true;update(.03);presses.jump=false;assert(not p.order)
+    local enemy=w.enemies[1];p.evade,p.wait=0,0
+    project_point=function(x) if math.abs(x-enemy.x)<.001 then return pointer_x,pointer_y,10 end end
+    presses.point=true;held.point=true;update(.03);draw()
+    assert(w.target and status[12]:find(w.target.def.name,1,true))
+    project_point,ground_point=nil,nil
+    presses.point,held.point=false,false
+    presses.map=true;update(.02);presses.map=false;draw();assert(status[9])
+    assert(ui.hit(1280,720,false,true,640,360)=='map')
+    presses.point=true;update(.02);presses.point=false;assert(not w.map_open)
+    -- Each visible slot is hit at the same coordinates used to draw its icon.
+    draw()
+    for _,q in ipairs(tiles) do
+        if q[6]==0 and q[7]==64 then
+            assert(ui.hit(1280,720,false,false,q[1]+q[3]/2,q[2]+q[4]/2)==(q[5]-512)/64+1)
+        end
+    end
+    pointer_x,pointer_y=nil,nil
+    canvas_width,canvas_height,touch=390,788,true;update(.02);draw()
+    assert(ui.hit(390,788,true,false,150,785)=='bar' and status[1]==47)
+    canvas_width,canvas_height=753,350;draw()
+    touch=false;gamepad=true;update(.02);draw();assert(w.gamepad)
+    gamepad=false;xr=true;local before=sprites;draw();assert(sprites>=before+4);xr=false
+    p.x,p.z=chunks.size*4,chunks.size*4;update(.02);w.map_open=true;canvas_width,canvas_height=1280,720;draw()
+    assert(w.chunks[chunks.key(4,4)].rows and status[9])
+    w.map_open=false
+    p.focus,p.wait,p.evade=rules.max_focus,0,0
+    presses.cast=true;update(.01);presses.cast=false
+    assert(p.attack and p.attack.kind=='spell' and p.focus<rules.max_focus,'A quick spell tap casts once')
+    p.wait=0;presses.fire=true;update(.01);presses.fire=false
+    assert(p.attack and p.attack.kind=='sword','A quick sword key tap swings in place')
+    new_game=true;update(.02);new_game=false;assert(S.journey.seed~=42 and not S.world.map_open)
 end
 
 debug.sethook()

@@ -63,4 +63,9 @@ M.enemies = {
     demon    = {hp=810,hit=30, speed=2.4, range=6.1, wind=1.05,recover=1.2, size=8.2, voxel="demon", style="pulse"},
 }
 
+local names={raider="Greyroad Raider",archer="Bowman",warden="Toll Captain",orc="Orc Reaver",
+    brute="Stockade Warchief",hornling="Hornling",minotaur="Horn Keeper",imp="Cinder Imp",
+    minotaur_guard="Vault Sentinel",demon_guard="Ashbound Sentinel",demon="Gate Guardian"}
+for kind,name in pairs(names) do M.enemies[kind].name=name end
+
 return M

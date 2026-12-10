@@ -47,6 +47,41 @@ XR_FIXTURE = """
 })();
 """
 
+POINTER_FIXTURE = """
+local start_game,step_game=init,update
+local phase,ox,oz,foe=0
+local function signal(s) eng.log.info("MASSIVE_POINTER "..s) end
+function init()
+    start_game()
+    local s=game.state
+    ox,oz=s.hero.x,s.hero.z
+    foe=s.world.enemies[1]
+    foe.x,foe.z,foe.phase,foe.timer=ox+2.6,oz,"recover",900
+    s.world.enemies={foe}
+end
+function update(dt)
+    local s=game.state
+    local before=s.clock
+    step_game(dt)
+    if eng.input.menu_state() then
+        assert(s.clock==before,"Menu paused simulation")
+        if not s.test_paused then signal("paused");s.test_paused=true end
+        return
+    end
+    if phase==0 then
+        local x,y=eng.camera.project(ox-1.6,.04,oz+.5)
+        signal(string.format("ground %.2f %.2f",x,y));phase=1
+    elseif phase==1 and s.hero.order then
+        assert(not s.hero.attack);signal("walking");phase=2
+    elseif phase==2 and not s.hero.order and s.hero.x<ox-1.3 then
+        local x,y=eng.camera.project(foe.x,1.127,foe.z)
+        signal(string.format("enemy %.2f %.2f",x,y));phase=3
+    elseif phase==3 and foe.hp<foe.def.hp then
+        assert(s.hero.sword>0);signal("struck");phase=4
+    end
+end
+"""
+
 TOUCH_FIXTURE = """
 local live_init, live_update = init, update
 local target, taps, attacks, ready = nil, 0, 0, -1
@@ -132,7 +167,48 @@ def test(browser, url, screenshots):
     errors = []
     desktop = browser.new_page(viewport={'width': 1360, 'height': 850})
     desktop.add_init_script(XR_FIXTURE)
+    pointer = []
+    desktop.on('console', lambda message: pointer.append(message.text.split('MASSIVE_POINTER ')[-1])
+               if 'MASSIVE_POINTER ' in message.text else None)
+    def add_pointer_fixture(route):
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text() + '\n' + POINTER_FIXTURE)
+    desktop.route('**/games/massive/scripts/main.lua', add_pointer_fixture)
+    desktop.goto(url, wait_until='domcontentloaded')
+    if screenshots:
+        desktop.get_by_role('button', name='Begin journey').wait_for()
+        desktop.evaluate('document.fonts.ready')
+        desktop.screenshot(path=screenshots / 'title.png')
+    desktop.get_by_role('button', name='Controls', exact=True).click()
+    expect(desktop.get_by_role('dialog')).to_be_visible()
+    desktop.keyboard.press('Escape')
     start(desktop, url, errors)
+    def read_trace(prefix):
+        for _ in range(520):
+            match = next((message for message in pointer if message.startswith(prefix)), None)
+            if match: return match
+            desktop.wait_for_timeout(100)
+        raise AssertionError((prefix,pointer,errors))
+    def field_point(prefix):
+        _,x,y=read_trace(prefix).split()
+        field=desktop.locator('#canvas').bounding_box()
+        return field['x']+float(x),field['y']+float(y)
+    expect(desktop.locator('#hud-vitals')).to_contain_text('Life 100/100')
+    desktop.get_by_role('button', name='Game menu').click()
+    read_trace('paused')
+    desktop.get_by_role('button', name='Close field guide').click()
+    desktop.mouse.click(*field_point('ground '))
+    read_trace('walking')
+    enemy_point=field_point('enemy ')
+    desktop.mouse.move(*enemy_point)
+    expect(desktop.locator('#hud-target')).to_contain_text('Greyroad Raider')
+    desktop.mouse.click(*enemy_point)
+    read_trace('struck')
+    desktop.keyboard.press('m')
+    expect(desktop.locator('#map-button')).to_have_attribute('aria-pressed','true')
+    if screenshots: desktop.screenshot(path=screenshots / 'map.png')
+    desktop.keyboard.press('m')
+    expect(desktop.locator('#map-button')).to_have_attribute('aria-pressed','false')
     expect(desktop.locator('#touch')).to_be_hidden()
     desktop.wait_for_function("""() => new Promise(resolve => {
       const request = indexedDB.open('/games/massive/saves');
@@ -189,6 +265,9 @@ def test(browser, url, screenshots):
         phone.wait_for_function('line => window.mobileTrace.includes(line)', arg=line)
 
     wait_mobile('ready 0')
+    map_button=phone.get_by_role('button',name='Map',exact=True)
+    map_button.tap();expect(map_button).to_have_attribute('aria-pressed','true')
+    map_button.tap();expect(map_button).to_have_attribute('aria-pressed','false')
     points = phone.evaluate("window.mobileTrace.find(line => line.startsWith('points '))")
     ex, ey, gx, gy = map(float, points.split()[1:])
     field = phone.locator('#canvas').bounding_box()
@@ -246,7 +325,7 @@ def test(browser, url, screenshots):
     wait_mobile('start 5 4')
     phone.close()
     assert not errors, errors
-    print('Chromium WebGL2, simulated XR, mobile attacks, chunk crossing and IndexedDB travel restore passed')
+    print('Chromium WebGL2, mouse orders, combat HUD, map, menu pause, simulated XR, mobile attacks and travel restore passed')
 
 
 def main():
