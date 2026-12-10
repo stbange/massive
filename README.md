@@ -11,7 +11,7 @@ The red Life globe and blue Focus globe flank the skill belt. Sword and Spell sh
 | Action | Keyboard and mouse | Gamepad | WebXR |
 | --- | --- | --- | --- |
 | Move | Left-click a destination, or use WASD / arrows | Left stick | Left stick |
-| Sword | Left-click a foe to approach and strike. Use 1 or Enter to swing in place | West face button | Right trigger |
+| Sword | Left-click a foe to approach and strike. Hold to repeat. Use 1 or Enter to swing in place | West face button | Right trigger |
 | Spell | Right click, Q or 2 | Right shoulder | Left trigger |
 | Dodge | Space or Shift | South face button | Right grip or primary face button |
 | Interact | E or click a cleared story marker | East face button | Left grip or primary face button |

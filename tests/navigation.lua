@@ -29,6 +29,15 @@ return function(nav,combat,content,journey)
         nav.step(w,p,input,.05,combat);combat.step_hero(p,input,.05,w)
     end
     assert(target.hp<target.def.hp and not p.order,'A clicked moving enemy takes a strike')
+    p.wait,p.evade=0,0
+    target.x,target.z=p.x+1,p.z
+    p.order={x=target.x,z=target.z,target=target}
+    local held={mx=0,mz=0,hold=true}
+    nav.step(w,p,held,.02,combat)
+    assert(held.sword and p.order)
+    local released={mx=0,mz=0,hold=false}
+    nav.step(w,p,released,.02,combat)
+    assert(not p.order and not released.sword,'Releasing a held attack ends repetition after the current swing')
     p.order={x=p.x,z=p.z,target=target}; target.hp=0
     nav.step(w,p,{mx=0,mz=0},.05,combat);assert(not p.order)
     w.visible=function() return false end;p.order={x=90,z=90}

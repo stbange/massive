@@ -54,7 +54,8 @@ end
 function M.step(w,p,input,dt,combat)
     local o=p.order
     if not o then return end
-    if input.mx~=0 or input.mz~=0 or input.dodge or input.sword or input.cast or (o.target and o.target.hp<=0) then
+    if input.mx~=0 or input.mz~=0 or input.dodge or input.sword or input.cast
+            or (o.target and o.target.hp<=0) or (o.struck and not input.hold) then
         p.order=nil
         return
     end
@@ -67,6 +68,7 @@ function M.step(w,p,input,dt,combat)
     if e and d<=combat.technique('sword',p.sword).range+e.radius and w.visible(p.x,p.z,e.x,e.z) then
         input.ax,input.az=dx,dz
         if p.wait<=dt and p.evade<=dt then
+            o.struck=true
             input.sword,input.tap=true,o
             if not input.hold then p.order=nil end
         end
