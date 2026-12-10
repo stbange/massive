@@ -38,3 +38,10 @@
 - [x] 6.3 Drop crowns, supplies and equipment, place accessible coffers, and persist collected rewards and equipment.
 - [x] 6.4 Reveal current sight with animated fog and persist discovered map cells by seed and chunk.
 - [x] 6.5 Exercise tactical counters, reward recovery, the reveal animation and native and browser gameplay.
+
+## 7. Generated weapons and proficiencies
+
+- [x] 7.1 Author four families of sixteen subtypes, seeded rewards, quality, rarity and signatures.
+- [x] 7.2 Resolve equipped weapon geometry, projectile travel, hit rolls, practice and attributes.
+- [x] 7.3 Integrate drops, equipment, armory controls and backward-compatible durable saves.
+- [x] 7.4 Verify all subtypes and rarity boundaries, play the campaigns and test equipment in the web build.

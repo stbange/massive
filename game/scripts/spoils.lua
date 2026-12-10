@@ -1,22 +1,24 @@
 local M={}
+local weapons=eng.mod.include("scripts/weapons.lua")
 local chunks=eng.mod.include("scripts/chunks.lua")
 local floor,min,max=math.floor,math.min,math.max
 local function slot(seed,key) return "spoils-"..seed.."-"..key end
 
 local function unpack_piles(raw)
     local serial,items=0,{}
-    if type(raw)~="string" or #raw>16384 or not raw:match("^L1:%d+;") then return {serial=0,items={}} end
-    serial=min(2^48,tonumber(raw:match("^L1:(%d+);")))
+    if type(raw)~="string" or #raw>4194304 or not raw:match("^L[12]:%d+;") then return {serial=0,items={}} end
+    serial=min(2^48,tonumber(raw:match("^L[12]:(%d+);")))
     for id,data in raw:gmatch(";([qrpc]%d+)=([^;]+)") do
         local kind,n=id:sub(1,1),tonumber(id:sub(2))
         local limit=kind=="c" and 3 or (kind=="p" and serial or 48)
         if n>=1 and n<=limit then
             if data=="x" then items[id]=true
             else
-                local x,z,roll,grade,count=data:match("^(%-?%d+),(%-?%d+),(%d+),([123]),(%d+)$")
+                local stats,weapon=data:match("^([^~]+)~(.+)$")
+                local x,z,roll,grade,count=(stats or data):match("^(%-?%d+),(%-?%d+),(%d+),([123]),(%d+)$")
                 if count and math.abs(tonumber(x))<=32768 and math.abs(tonumber(z))<=32768 and tonumber(roll)<10000
                         and tonumber(count)>=1 and tonumber(count)<=999 then
-                    items[id]={x=tonumber(x)/4,z=tonumber(z)/4,roll=tonumber(roll),grade=tonumber(grade),count=tonumber(count)}
+                    items[id]={x=tonumber(x)/4,z=tonumber(z)/4,roll=tonumber(roll),grade=tonumber(grade),count=tonumber(count),weapon=weapons.unpack(weapon),legacy=not stats}
                 end
             end
         end
@@ -25,11 +27,12 @@ local function unpack_piles(raw)
 end
 
 local function encode(book)
-    local out={"L1:"..book.serial}
+    local out={"L2:"..book.serial}
     for id,item in pairs(book.items) do
         local data="x"
         if item~=true then
             data=string.format("%.0f,%.0f,%d,%d,%d",item.x*4,item.z*4,item.roll,item.grade,item.count)
+            if not item.legacy then data=data.."~"..(item.weapon and weapons.pack(item.weapon) or "-") end
         end
         out[#out+1]=id.."="..data
     end
@@ -47,6 +50,12 @@ end
 function M.load_chunk(w,ch,plan,map)
     local name=slot(w.seed,ch.key)
     ch.book=unpack_piles(w.pending[name] or eng.save.read(name))
+    for id,it in pairs(ch.book.items) do
+        if it~=true and it.legacy then
+            it.weapon=weapons.drop(w.seed,ch.key.."/"..id,1,it.grade,ch.region)
+            it.legacy=nil
+        end
+    end
     ch.chests={}
     if plan then
         for _,i in ipairs({2,5,9}) do
@@ -59,15 +68,16 @@ function M.load_chunk(w,ch,plan,map)
     end
 end
 
-function M.bag(seed)
+function M.bag(seed,old_sword)
     local raw=eng.save.read("purse-"..seed) or ""
-    local coin,blade,ward,sigil,key,id=raw:match("^B1:(%d+):(%d+):(%d+):(%d+):([%d_%-]*):([qrpc]?%d*)$")
+    local header,arms=raw:match("^([^|]+)|(.+)$")
+    local coin,blade,ward,sigil,key,id=(header or raw):match("^B[12]:(%d+):(%d+):(%d+):(%d+):([%d_%-]*):([qrpc]?%d*)$")
     return {coins=min(999999999,tonumber(coin) or 0),blade=min(9,tonumber(blade) or 0),ward=min(9,tonumber(ward) or 0),
-            sigil=min(9,tonumber(sigil) or 0),key=key~="" and key or nil,id=id}
+            sigil=min(9,tonumber(sigil) or 0),key=key~="" and key or nil,id=id,arms=weapons.decode(arms) or weapons.new(old_sword)}
 end
 
-local function save_bag(w,b)
-    return eng.save.write("purse-"..w.seed,string.format("B1:%d:%d:%d:%d:%s:%s",b.coins,b.blade,b.ward,b.sigil,b.key or "",b.id or ""))
+function M.save_bag(w,b)
+    return eng.save.write("purse-"..w.seed,string.format("B2:%d:%d:%d:%d:%s:%s|%s",b.coins,b.blade,b.ward,b.sigil,b.key or "",b.id or "",weapons.encode(b.arms)))
 end
 
 -- The purse contains the last paid source. Finish its receipt before paying another pile,
@@ -84,9 +94,9 @@ function M.settle(w)
     return true
 end
 
-local function drop(w,ch,id,x,z,grade)
+local function drop(w,ch,id,x,z,grade,weapon)
     if ch.book.items[id] then return end
-    ch.book.items[id]={x=x-ch.cx*chunks.size,z=z-ch.cz*chunks.size,grade=grade,count=1,
+    ch.book.items[id]={x=x-ch.cx*chunks.size,z=z-ch.cz*chunks.size,grade=grade,count=1,weapon=weapon,
         roll=eng.gen.seed_derive(w.seed,"spoils"..ch.key..id,ch.region)%10000}
     return write_book(w,ch.key,ch.book)
 end
@@ -95,24 +105,29 @@ function M.fallen(w,e)
     local ch=e.home_chunk or w.chunks[chunks.key(0,w.map.cz)]
     if not ch or not ch.book then return end
     local id=(e.home_chunk and "r" or "q")..e.id
+    local grade=e.boss and 3 or (e.def.voxel and 2 or 1)
     if e.patrol then
         ch=w.chunks[chunks.key(chunks.index(e.x),chunks.index(e.z))] or ch
+        ch.book.serial=ch.book.serial+1
+        id="p"..ch.book.serial
+    end
+    local weapon=weapons.drop(w.seed,ch.key.."/"..id,1,grade,ch.region)
+    if e.patrol then
         local loose,nearest,dist=0,nil,math.huge
         for k,it in pairs(ch.book.items) do
             if k:sub(1,1)=="p" and it~=true then
                 loose=loose+1
                 local d=(it.x+ch.cx*chunks.size-e.x)^2+(it.z+ch.cz*chunks.size-e.z)^2
-                if d<dist then nearest,dist=it,d end
+                if d<dist and (not weapon or not it.weapon) then nearest,dist=it,d end
             end
         end
-        if loose>=12 then
+        if loose>=12 and nearest then
             nearest.count=min(999,nearest.count+1)
+            nearest.weapon=nearest.weapon or weapon
             return write_book(w,ch.key,ch.book)
         end
-        ch.book.serial=ch.book.serial+1
-        id="p"..ch.book.serial
     end
-    return drop(w,ch,id,e.x,e.z,e.boss and 3 or (e.def.voxel and 2 or 1))
+    return drop(w,ch,id,e.x,e.z,grade,weapon)
 end
 
 local gear={"blade","ward","sigil"}
@@ -132,29 +147,41 @@ end
 local function collect(w,p,ch,id,it)
     if not M.settle(w) or ch.book.items[id]~=it then return end
     local b,r=w.bag,M.reward(it,ch.region)
-    local next_bag={coins=min(999999999,b.coins+r.coins),blade=b.blade,ward=b.ward,sigil=b.sigil,key=ch.key,id=id}
+    local arms=b.arms
+    if it.weapon then
+        if #arms.items>=weapons.limit then
+            w.pickup_note,w.pickup_time="Armory full. Salvage a weapon to collect this pile.",2.7
+            return false
+        end
+        arms=weapons.copy(arms)
+        arms.items[#arms.items+1]=it.weapon
+    end
+    local next_bag={arms=arms,coins=min(999999999,b.coins+r.coins),blade=b.blade,ward=b.ward,sigil=b.sigil,key=ch.key,id=id}
     local note="+"..r.coins.." crowns"
     if r.gear and r.rank>b[r.gear] then
         next_bag[r.gear]=r.rank
         note=note.."  /  "..names[r.gear].." +"..r.rank
     end
-    if not save_bag(w,next_bag) then w.loot_error=true;return end
-    w.bag=next_bag
+    if not M.save_bag(w,next_bag) then w.loot_error=true;return end
+    w.bag,p.arms=next_bag,arms
+    if it.weapon then w.last_weapon=#arms.items;w.arm_dirty=true end
     p.blade,p.ward,p.sigil=next_bag.blade,next_bag.ward,next_bag.sigil
     p.hp,p.focus=min(100,p.hp+r.life),min(68,p.focus+r.focus)
     if r.life>0 then note=note.."  /  Life +"..r.life end
     if r.focus>0 then note=note.."  /  Focus +"..r.focus end
+    if it.weapon then note=weapons.rarity[it.weapon.rarity].." "..weapons.name(it.weapon).."  /  "..note end
     w.pickup_note,w.pickup_time=note,2.7
     eng.audio.play(w.assets.audio.loot,p.x-w.base_x,.3,p.z-w.base_z,0)
     if not M.settle(w) then w.loot_error=true end
+    return true
 end
 
 function M.restock(w,p)
     if not w.at_coffer or w.bag.coins<12 or (p.hp>=100 and p.focus>=68) then return end
     if not M.settle(w) then w.loot_error=true;return end
     local b=w.bag
-    local after={coins=b.coins-12,blade=b.blade,ward=b.ward,sigil=b.sigil}
-    if not save_bag(w,after) then w.loot_error=true;return end
+    local after={arms=w.bag.arms,coins=b.coins-12,blade=b.blade,ward=b.ward,sigil=b.sigil}
+    if not M.save_bag(w,after) then w.loot_error=true;return end
     w.bag,p.hp,p.focus=after,100,68
     w.pickup_note,w.pickup_time="Supplies restored Life and Focus.  -12 crowns",2.7
     return true
@@ -175,7 +202,7 @@ function M.step(w,p,dt)
                 local near=(x-chest.x)^2+(z-chest.z)^2<2.8^2 and w.visible(p.x,p.z,ch.cx*chunks.size+chest.x,ch.cz*chunks.size+chest.z)
                 if near and ch.book.items[id]==true then w.at_coffer=true end
                 if near and not ch.book.items[id] then
-                    if not drop(w,ch,id,ch.cx*chunks.size+chest.x,ch.cz*chunks.size+chest.z,2) then w.loot_error=true end
+                    if not drop(w,ch,id,ch.cx*chunks.size+chest.x,ch.cz*chunks.size+chest.z,2,weapons.drop(w.seed,ch.key.."/"..id,1,2,ch.region)) then w.loot_error=true end
                     chest.opening=.38
                 end
                 if chest.opening then chest.opening=chest.opening-.16;if chest.opening<=0 then chest.opening=nil end end
@@ -183,8 +210,7 @@ function M.step(w,p,dt)
             for id,it in pairs(ch.book.items) do
                 if it~=true and (x-it.x)^2+(z-it.z)^2<3.2^2 and not (id:sub(1,1)=="c" and ch.chests[tonumber(id:sub(2))].opening)
                         and w.visible(p.x,p.z,ch.cx*chunks.size+it.x,ch.cz*chunks.size+it.z) then
-                    collect(w,p,ch,id,it)
-                    return
+                    if collect(w,p,ch,id,it)~=false then return end
                 end
             end
         end
@@ -210,6 +236,12 @@ function M.draw(w,p)
                     local bob=.28+.13*math.sin(p.elapsed*3+it.roll)
                     icon(ch,it.x-.45,it.z,2,1.3,bob)
                     icon(ch,it.x+.45,it.z,r.life>0 and 3 or 4,1.15,bob+.12)
+                    if it.weapon then
+                        local cell=it.weapon.id-1
+                        local u,v=cell%16/16,math.floor(cell/16)/4
+                        eng.render.draw_sprite(it.x+ch.cx*chunks.size-w.base_x,bob+.5,it.z+ch.cz*chunks.size-w.base_z,
+                            2.2,2.2,w.assets.tex.weapons,1,1,1,0,false,{u,v,u+1/16,v+.25})
+                    end
                     if r.gear then icon(ch,it.x,it.z-.48,r.gear=="blade" and 5 or (r.gear=="ward" and 6 or 7),1.6,bob+.35) end
                 end
             end

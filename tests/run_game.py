@@ -23,6 +23,8 @@ def main():
                  (42, ['--test', 'tests/playtest.lua', '--max-frames', '300'])]
         if not args.quick:
             tests += [(seed, ['--test', 'tests/campaign.lua', '--max-frames', '60000']) for seed in (42,43,44,45)]
+            tests.append((662047, ['--test', 'tests/weapon_loot.lua', '--max-frames', '400']))
+            tests.append((42, ['--test', 'tests/armory.lua', '--max-frames', '430']))
             tests.append((42, ['--test', 'tests/stress.lua', '--max-frames', '90']))
             tests.append((42, ['--test', 'tests/interface.lua', '--max-frames', '1850']))
             tests += [(seed, ['--test', 'tests/pace.lua', '--max-frames', '4900']) for seed in (42,43,59)]

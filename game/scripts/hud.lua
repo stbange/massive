@@ -4,7 +4,8 @@ local chunks=eng.mod.include('scripts/chunks.lua')
 local sight=eng.mod.include("scripts/sight.lua")
 local white,ink,muted,gold,ivory=0xffffffff,0x141211ec,0xc0ad93ff,0xd7b37aff,0xf5ebd7ff
 local roman={'I','II','III','IV'}
-local skills={'Sword','Spell','Dodge','Use'}
+local weapons=eng.mod.include('scripts/weapons.lua')
+local skills={'Weapon','Spell','Dodge','Use'}
 local binds={'LMB','RMB / Q','SPACE','E'}
 local pad={'WEST','RB','SOUTH','EAST'}
 local batch,n={},0
@@ -110,7 +111,7 @@ local function belt(w,h,p,combat,touch,gamepad,can_use)
         tile(left+24,h-33,2*size+64,32,0,132,384,64)
         orb(left,h-size-2,size,1,math.ceil(p.hp),combat.max_life,'Life')
         orb(w-left-size,h-size-2,size,2,math.floor(p.focus),combat.max_focus,'Focus')
-        text('Sword '..roman[sword],w/2,h-32,12,ivory,1,'center')
+        text(weapons.families[weapons.catalog[p.arms.items[p.arms.equipped].id].family]:match('^%S+')..' '..roman[sword],w/2,h-32,12,ivory,1,'center')
         text('Spell '..roman[spell],w/2,h-18,12,muted,1,'center')
         rect(w/2-24,h-17,48*combat.practice(p.sword),1,gold)
         rect(w/2-24,h-3,48*combat.practice(p.spell),1,0x83aebfff)
@@ -127,12 +128,18 @@ local function belt(w,h,p,combat,touch,gamepad,can_use)
         local waiting=i==3 and p.dodge/combat.dodge_delay or (i<3 and p.wait/(p.last_attack_time or .7) or 0)
         local fraction=math.min(1,math.max(0,waiting))
         tile(x,top,slot,slot,512+(i-1)*64,0,64,64,disabled and 0x918a7eff or white)
+        if i==1 and p.arms then
+            local k=p.arms.items[p.arms.equipped].id-1
+            rect(x+3,top+3,slot-6,slot-6,0x211c19ff)
+            tile(x+4,top+4,slot-8,slot-8,512+k%16*32,68+math.floor(k/16)*32,32,32,white)
+        end
         if fraction>0 then rect(x+2,top+2,slot-4,(slot-4)*fraction,0x0c0b10bf) end
         local key=(gamepad and pad or binds)[i]
         local kw=measure(key,11,1)+8
         rect(cx-kw/2,top-5,kw,14,0x211c18ff)
         text(key,cx,top-5,11,gold,1,'center')
-        if i==1 then label=label..' '..roman[sword] elseif i==2 then label=label..' '..roman[spell] end
+        if i==1 then label=weapons.catalog[p.arms.items[p.arms.equipped].id].name
+            if measure(label,14,1)>slot+4 then label=weapons.families[weapons.catalog[p.arms.items[p.arms.equipped].id].family]:match('^%S+') end elseif i==2 then label=label..' '..roman[spell] end
         if i<=2 then
             rect(x+4,h-7,slot-8,2,0x543f32ff)
             rect(x+4,h-7,(slot-8)*combat.practice(i==1 and p.sword or p.spell),2,i==1 and gold or 0x83aebfff)
@@ -224,6 +231,65 @@ local function chart(w,p,x,y,size,large)
     else text('Map  [M]',x+size/2,y+size+1,12,gold,1,'center') end
 end
 
+local rarity_colors={0xc6bba8ff,0xa0c9a1ff,0x9fc8e7ff,0xc5a5e5ff,0xe7b16cff,0xe7a2a3ff}
+local arm_buttons={
+    {"arm_prev","Previous"},{"arm_next","Next"},{"arm_equip","Equip"},{"arm_salvage","Salvage"},
+    {"arm_str","+ Strength"},{"arm_agi","+ Agility"},{"armory","Close"}
+}
+local function arm_box(width,height)
+    local wide=math.min(width-20,475)
+    local tall=math.min(359,height-12)
+    return math.floor((width-wide)/2),math.floor((height-tall)/2),wide,tall
+end
+local function arm_button(width,height,i)
+    local x,y,w,h=arm_box(width,height)
+    local row=math.floor((i-1)/4)
+    local cols=row==0 and 4 or 3
+    local bw=(w-20)/cols
+    return x+10+(i-1-row*4)*bw,y+h-62+row*28,bw-3,25
+end
+function M.arm_hit(width,height,px,py)
+    for i,button in ipairs(arm_buttons) do
+        local x,y,w,h=arm_button(width,height,i)
+        if px>=x and px<=x+w and py>=y and py<=y+h then return button[1] end
+    end
+end
+local function draw_armory(w,width,height)
+    local c=w.review
+    local x,y,wide,tall=arm_box(width,height)
+    card(x,y,wide,tall)
+    local k=c.id-1
+    tile(x+12,y+10,47,47,512+k%16*32,68+math.floor(k/16)*32,32,32)
+    text(c.lines[1],x+68,y+10,19,rarity_colors[c.rarity],2)
+    text(c.lines[2],x+68,y+34,14,ivory)
+    local step=math.min(22,(tall-130)/10)
+    for j,key in ipairs({3,13,4,5,6,11,7,8,9,10}) do
+        text(c.lines[key],x+14,y+60+(j-1)*step,math.min(15,step),key==7 and gold or ivory)
+    end
+    for i,button in ipairs(arm_buttons) do
+        local bx,by,bw,bh=arm_button(width,height,i)
+        rect(bx,by,bw,bh,0x51412fff)
+        text(i==4 and w.arm_confirm and "Confirm" or button[2],bx+bw/2,by+3,14,ivory,1,'center')
+    end
+end
+
+function M.xr_armory(w,p)
+    local c=w.review
+    local lines={c.lines[1],c.lines[2],c.lines[3],c.lines[7],c.lines[8],"Stick: browse / train   Grip: equip"}
+    for row,line in ipairs(lines) do
+        local offset=-#line*.12
+        for j=1,#line do
+            local col=line:byte(j)-32
+            if col>0 and col<95 then
+                local u,v=col%32*32/1024,(210+math.floor(col/32)*35)/512
+                local right=offset+j*.24
+                eng.render.draw_sprite(p.x-w.base_x+right*.707,5.6-row*.45,p.z-w.base_z+right*.707,.56,.58,
+                    w.assets.tex.hud,1,.89,.73,0,false,{u,v,u+32/1024,v+33/512})
+            end
+        end
+    end
+end
+
 function M.draw(w,p,c,combat,line,note)
     n=0
     local width,height=eng.camera.size()
@@ -267,8 +333,10 @@ function M.draw(w,p,c,combat,line,note)
     if w.guide then
         local cw=math.min(width-28,348);local x,y=(width-cw)/2,math.max(8,(height-210)/2)
         card(x,y,cw,204);text('Field guide',x+16,y+8,23,gold,2)
-        local guide={'Click ground to move, or a foe to strike.','WASD / arrows   Move directly','1 / Enter   Sword       Q / RMB   Spell','Space   Dodge       E   Interact','M   Area map       R twice   New seed','H   Return to the game'}
+        local guide={'Click ground to move, or a foe to strike.','WASD / arrows   Move directly','1 / Enter   Weapon       Q / RMB   Spell','Space   Dodge       E   Interact','I   Armory       M   Map       R twice   New seed','H   Return to the game'}
         for i,s in ipairs(guide) do text(s,x+16,y+23+i*23,15,ivory) end
+    elseif w.arm_open and not w.web_arm then
+        draw_armory(w,width,height)
     elseif w.map_open then
         local x,z,size=map_box(width,height,true);chart(w,p,x,z,size,true)
     elseif p.hp<=0 then

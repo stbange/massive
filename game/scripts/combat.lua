@@ -1,4 +1,5 @@
 local M = {}
+local weapon_combat=eng.mod.include("scripts/weapon_combat.lua")
 local cos, sqrt, abs = math.cos, math.sqrt, math.abs
 M.max_life, M.max_focus, M.dodge_delay = 100,68,.9
 local thresholds={0,8,26,62}
@@ -34,6 +35,11 @@ function M.technique(kind, xp)
     end
     return {damage=13 * 3^(tier - 1), range=2.1 + tier * .73, width=cos(angles[tier]),
             wind=.12, total=.43, cost=0, tier=tier}
+end
+
+function M.equipped_move(p)
+    if p.arms then return weapon_combat.move(p,M.rank(p.sword)+1) end
+    return M.technique("sword",p.sword)
 end
 
 function M.hero(x, z, s)
@@ -85,6 +91,7 @@ function M.hit_enemies(p, attack, enemies, visible)
 end
 
 function M.step_hero(p, input, dt, world)
+    weapon_combat.step(p,world,dt)
     p.elapsed = p.elapsed + dt
     p.evade, p.dodge = math.max(0, p.evade - dt), math.max(0, p.dodge - dt)
     p.hurt, p.invuln = math.max(0, p.hurt - dt), math.max(0, p.invuln - dt)
@@ -109,7 +116,7 @@ function M.step_hero(p, input, dt, world)
     if dx ~= 0 or dz ~= 0 then p.x, p.z = world.move(p.x, p.z, dx * speed * dt, dz * speed * dt, .36) end
     if p.wait == 0 and p.evade == 0 and (input.cast or input.sword) then
         local kind = input.cast and "spell" or "sword"
-        local move = M.technique(kind, p[kind])
+        local move = kind=="sword" and M.equipped_move(p) or M.technique(kind,p[kind])
         if p.focus >= move.cost then
             p.focus, p.wait, p.last_attack_time = p.focus - move.cost, move.total, move.total
             move.damage=move.damage*(1+.09*(kind=="spell" and (p.sigil or 0) or (p.blade or 0)))
@@ -129,7 +136,8 @@ function M.step_hero(p, input, dt, world)
         attack.timer = attack.timer - dt
         if attack.timer <= 0 then
             p.attack = nil
-            attack.hits = M.hit_enemies(p, attack, world.enemies, world.visible)
+            if attack.move.item then weapon_combat.release(p,attack,world)
+            else attack.hits=M.hit_enemies(p,attack,world.enemies,world.visible) end
             world.signal(attack.kind, p, attack)
         end
     end

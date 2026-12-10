@@ -102,7 +102,7 @@ function playtest_frame(f)
         eng.input.inject_axis("aim_x",ix)
         eng.input.inject_axis("aim_y",iy)
         local visible = w.visible(p.x,p.z,target.x,target.z)
-        local sword_range = combat.technique("sword",p.sword).range + target.radius
+        local sword_range = combat.equipped_move(p).range + target.radius
         local spell_range = combat.technique("spell",p.spell).range + target.radius
         local prefer_sword = sword_only or (not spell_only and (not used_sword or (p.sword < 9 and c.chapter == 1)))
         if best <= sword_range and visible then

@@ -21,6 +21,12 @@ Deliver a four-chapter offline campaign, opening variations with consequences, a
 - Track discovery in a 24-by-24 bit grid per chunk. Stream two consecutive visibility samples to a small GPU texture and interpolate them at draw time. Draw the veil in each camera view before the low-resolution lens and the HUD.
 - Store loose loot and opened coffers by campaign seed and chunk. Save the purse and its last paid source together. Finish that receipt before paying another source, including after a failed write or a reload.
 
+## Weapon generation
+
+A stable subtype ID identifies each of the 64 entries in the external Lua catalog. Each source seeds its own generator with the campaign seed, source ID and drop index. Exact rolled stats are persisted on the ground and in the armory. The existing purse receipt makes a weapon, crowns and supplies one pickup transaction. Older saves seed Blades proficiency from sword practice.
+
+Resolve weapon geometry and projectile travel before rolling a full hit or graze. Share physical mastery across weapons, train each family from effective attack time, and apply the exponential mastery multiplier once. The armory pauses simulation and routes desktop, touch and XR selections to the same equipment commands.
+
 ## Risks / Trade-offs
 
 - A far view reduces character pixels. Raise contrast through readable silhouettes, persistent ground marks, distinct attack shapes and native-resolution UI. Verify on desktop and a mobile viewport.

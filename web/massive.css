@@ -601,3 +601,39 @@ body[data-touch] .guide-desktop {
 .actions [data-unavailable]:before {
   filter: saturate(0.38) brightness(0.77);
 }
+
+#armory {
+  width: min(475px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  --item-color: #dfc99e;
+}
+#armory[data-rarity="2"] { --item-color: #a0c9a1; }
+#armory[data-rarity="3"] { --item-color: #9fc8e7; }
+#armory[data-rarity="4"] { --item-color: #c5a5e5; }
+#armory[data-rarity="5"] { --item-color: #e7b16c; }
+#armory[data-rarity="6"] { --item-color: #efa2a3; }
+.arm-families, .arm-controls, .arm-attributes { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+.arm-families { margin:12px 0; }
+#armory button { min-height:36px; padding:4px 10px; }
+#armory button:disabled { opacity:.48; cursor:default; }
+#armory [aria-pressed="true"] { border-color:#d5b68b; color:#ffe0ac; }
+.arm-item { padding:12px; background:#201b19; border:1px solid #554738; }
+.arm-heading { display:flex; gap:12px; align-items:center; }
+#arm-icon { width:48px; height:48px; flex:none; background-image:url('games/massive/assets/sprites/weapons.png'); background-size:1600% 400%; image-rendering:pixelated; }
+#arm-grade { color:var(--item-color); font-size:13px; }
+#arm-name { margin:0; border:0; padding:0; color:var(--item-color); font-size:22px; }
+#arm-damage { margin:10px 0 2px; color:var(--ink); font-size:19px; }
+.arm-stats p, #arm-number { font-size:14px; }
+#arm-trait { margin-top:10px; color:#ddccb3; }
+#arm-training { color:var(--gold); }
+.arm-controls, .arm-attributes { margin-top:12px; }
+.arm-attributes { padding-top:10px; border-top:1px solid #594736; }
+#arm-points { flex:1 0 100%; }
+#arm-number { flex:1; }
+.actions [data-attack="sword"][data-weapon]::before {
+  background-image:url('games/massive/assets/sprites/weapons.png');
+  background-size:1600% 400%;
+  background-position:var(--weapon-position);
+  image-rendering:pixelated;
+}

@@ -460,7 +460,7 @@
  }
  static int l_cam_get(lua_State *L) {
      eng_runtime_t *rt = get_rt(L);
-@@ -1085,7 +1204,68 @@
+@@ -1085,7 +1204,84 @@
          ENG_SPRITE_BILLBOARD_Y,
          lua_toboolean(L, 11) != 0
      };
@@ -491,6 +491,22 @@
 +    (void)L;
 +#endif
 +    return 0;
++}
++#ifdef __EMSCRIPTEN__
++EM_JS(int, web_armory_card, (int open, int equipped, const char *card, int item, int rarity, int flags), {
++    if (!Module['onArmory']) return 0;
++    Module['onArmory'](open, equipped, UTF8ToString(card), item, rarity, flags);
++    return 1;
++})
++#endif
++static int l_render_armory_card(lua_State *L) {
++#ifdef __EMSCRIPTEN__
++    lua_pushboolean(L, web_armory_card(lua_toboolean(L,1), (int)luaL_checkinteger(L,2),
++        luaL_checkstring(L,3), (int)luaL_checkinteger(L,4), (int)luaL_checkinteger(L,5), (int)luaL_checkinteger(L,6)));
++#else
++    lua_pushboolean(L, 0);
++#endif
++    return 1;
 +}
 +static int l_render_sight(lua_State *L) {
 +    float x = chk_f(L, 1), z = chk_f(L, 2), cell = chk_f(L, 3);
@@ -529,7 +545,7 @@
      return 0;
  }
  static int l_render_draw_text(lua_State *L) {
-@@ -1138,7 +1318,10 @@
+@@ -1138,7 +1334,10 @@
      luaL_checktype(L, 1, LUA_TTABLE);
      int sx = (int)luaL_optinteger(L, 2, 8), sy = (int)luaL_optinteger(L, 3, 8), sz = (int)luaL_optinteger(L, 4, 8);
      float vs = opt_f(L, 5, 0.5f);
@@ -541,7 +557,7 @@
      eng_voxel_chunk_t *chunk = &rt->dungeon_chunks[slot];
      eng_voxel_chunk_init(chunk, sx, sy, sz, vs);
      rt->dungeon_chunk_valid[slot] = true;
-@@ -1153,7 +1336,9 @@
+@@ -1153,7 +1352,9 @@
      eng_voxel_from_ascii(chunk, layers, nl);
      eng_mesh_data_t md;
      eng_voxel_build_mesh(chunk, &md);
@@ -552,7 +568,7 @@
      eng_mesh_data_free(&md);
      rt->voxel_meshes[slot] = id;
      lua_pushinteger(L, id);
-@@ -1324,7 +1509,7 @@
+@@ -1324,7 +1525,7 @@
      }
  
      uint32_t bid = eng_physics_add_body(rt->physics, &bd);
@@ -561,7 +577,7 @@
          rt->body_map[rt->body_map_count++] = (ent_body_map_t){e, bid};
      }
      lua_pushinteger(L, bid);
-@@ -1480,7 +1665,7 @@
+@@ -1480,7 +1681,7 @@
          ibd.density = 900.0f;
          ibd.voxel_chunk = &rt->dungeon_chunks[islot];
          uint32_t ibid = eng_physics_add_body(rt->physics, &ibd);
@@ -570,7 +586,7 @@
              rt->body_map[rt->body_map_count++] = (ent_body_map_t){ient, ibid};
          }
  
-@@ -1791,6 +1976,12 @@
+@@ -1791,6 +1992,12 @@
      lua_pushinteger(L, eng_audio_synth_retro(get_rt(L)->audio, &sd));
      return 1;
  }
@@ -583,7 +599,7 @@
  static int l_audio_play(lua_State *L) {
      eng_voice_desc_t vd = eng_voice_default_desc((uint32_t)luaL_checkinteger(L, 1));
      if (!lua_isnoneornil(L, 2)) {
-@@ -1867,6 +2058,30 @@
+@@ -1867,6 +2074,30 @@
      return 1;
  }
  
@@ -614,7 +630,7 @@
  static int l_mod_on(lua_State *L) {
      eng_runtime_t *rt = get_rt(L);
      const char *ev = luaL_checkstring(L, 1);
-@@ -3591,8 +3806,11 @@
+@@ -3591,8 +3822,11 @@
      {"math",      "range",            l_math_range,            "(lo: number, hi: number): number", "Return deterministic float in [lo, hi]"},
      {"math",      "clamp",            l_math_clamp,            "(x: number, lo: number, hi: number): number", "Clamp scalar"},
      {"math",      "dist3",            l_math_dist3,            "(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number", "3D Euclidean distance"},
@@ -626,7 +642,7 @@
      {"input",     "axis2d",           l_input_axis,            "(neg_x: string, pos_x: string, neg_y: string, pos_y: string): number, number", "2D normalized input vector"},
      {"input",     "inject",           l_input_inject,          "(action: string, down: boolean)", "Inject deterministic virtual input for playtests"},
      {"input",     "set_mouse_lock",   l_input_set_mouse_lock,  "(locked: boolean): boolean", "Request or release relative mouse pointer lock (ESC unlocks)"},
-@@ -3625,7 +3843,18 @@
+@@ -3625,7 +3859,19 @@
      {"scene",     "set_wetness",      l_scene_set_wetness,     "(ent: number, wetness: number)", "Set physical porous wetting darkening and gloss (0..1)"},
      {"scene",     "dump_json",        l_scene_dump_json,       "(): string", "Compact JSON entity snapshot for diagnostics"},
      {"camera",    "set",              l_cam_set,               "(x: number, y: number, z: number, pitch?: number, yaw?: number, roll?: number, pocket?: integer)", "Set active camera pose & pocket"},
@@ -638,6 +654,7 @@
 +    {"camera",    "size",             l_cam_size,             "(): integer, integer", "Logical window dimensions"},
 +    {"input",     "menu_state",       l_input_menu_state,     "(): boolean, boolean, boolean", "Menu pause, confirmed new campaign and native guide state"},
 +    {"input",     "pointer",          l_input_pointer,        "(): number?, number?", "Desktop pointer in logical screen coordinates"},
++    {"render",    "armory_card",     l_render_armory_card,    "(open, equipped, card, item, rarity, flags): boolean", "Publish the focused weapon and equipment controls"},
 +    {"render",    "hud_status",       l_render_hud_status,    "(life, focus, sword, spell, recovery, dodge, cost, use, map, place, objective, target, spoils)", "Publish accessible HUD values to the web host"},
 +    {"render",    "sight",           l_render_sight,         "(x, z, cell_size, opacity_bytes)", "Upload a bounded exploration mask for all views"},
 +    {"render",    "hud_tiles",        l_render_hud_tiles,     "(atlas: integer, tiles: table)", "Draw a screen-space atlas batch in logical pixels"},
@@ -645,7 +662,7 @@
      {"camera",    "get",              l_cam_get,               "(): number, number, number, integer", "Return camera x, y, z, pocket_id"},
      {"camera",    "set_split",        l_cam_set_split,         "(count: integer, layout?: string)", "Configure 1..4 split-screen viewports (vertical|horizontal|top2_bot1|grid4) and split keyboard"},
      {"camera",    "set_viewport",     l_cam_set_viewport,      "(idx: integer, x: number, y: number, w: number, h: number)", "Set normalized top-left viewport rectangle for view 1..4"},
-@@ -3649,8 +3878,8 @@
+@@ -3649,8 +3895,8 @@
      {"asset",     "box",              l_asset_box,             "(w?: number, h?: number, d?: number): integer", "Create procedural box GPU mesh"},
      {"asset",     "sphere",           l_asset_sphere,          "(radius?: number, rings?: integer, sectors?: integer): integer", "Create procedural sphere GPU mesh"},
      {"asset",     "cylinder",         l_asset_cylinder,        "(r_bot?: number, r_top?: number, height?: number, slices?: integer): integer", "Create cylinder/cone GPU mesh"},
@@ -656,7 +673,7 @@
      {"asset",     "load_texture",     l_asset_load_tex,        "(vpath: string, nearest?: boolean): integer", "Load PNG/JPG texture from VFS"},
      {"asset",     "load_cubemap",     l_asset_load_cubemap,    "(faces: table, nearest?: boolean): integer", "Load 6-face skybox cubemap {px,nx,py,ny,pz,nz} from VFS"},
      {"portal",    "link",             l_portal_link,           "(src_ent: number, dst_ent: number, w: number, h: number, scale_ratio?: number, passable?: boolean, bidir?: boolean): integer", "Link portals across pockets"},
-@@ -3702,6 +3931,7 @@
+@@ -3702,6 +3948,7 @@
      {"anim",      "ik_two_bone",      l_anim_ik_two_bone,      "(ent: number, hip: integer, knee: integer, ankle: integer, tx: number, ty: number, tz: number): boolean", "Solve analytical 2-bone limb IK"},
      {"anim",      "ik_fabrik",        l_anim_ik_fabrik,        "(ent: number, chain_bones: table, tx: number, ty: number, tz: number, iters?: integer): boolean", "Solve multi-joint FABRIK chain IK"},
      {"audio",     "synth",            l_audio_synth,           "(wave?: string, freq_start?: number, dur?: number, freq_end?: number): integer", "Synthesize retro ADSR sound clip"},
@@ -664,7 +681,7 @@
      {"audio",     "play",             l_audio_play,            "(clip_id: integer, x?: number, y?: number, z?: number, pocket?: integer): integer", "Play 2D or cross-portal 3D spatial sound"},
      {"ai",        "set_grid",         l_ai_set_grid,           "(pocket: integer, cell_size: number, w: integer, d: integer, walk_tbl?: table): boolean", "Register walkable NavGrid"},
      {"ai",        "find_path",        l_ai_find_path,          "(p0: integer, x0: number, y0: number, z0: number, p1: integer, x1: number, y1: number, z1: number): table", "Portal-traversing A* pathfinding"},
-@@ -3725,6 +3955,7 @@
+@@ -3725,6 +3972,7 @@
      {"save",      "read",             l_save_read,             "(slot: string): string|nil", "Read versioned ENGB save slot"},
      {"i18n",      "set_lang",         l_i18n_set,              "(lang: string): boolean", "Switch active localization language"},
      {"i18n",      "t",                l_i18n_t,                "(key: string): string", "Translate UTF-8 key with fallback"},
@@ -672,7 +689,7 @@
      {"mod",       "on",               l_mod_on,                "(event: string, fn: function)", "Register sandboxed mod event hook"},
      {"mod",       "emit",             l_mod_emit,              "(event: string, payload?: any)", "Emit event to active mods"},
      {"capture",   "screenshot",       l_capture_screenshot,    "(rel_path?: string): boolean", "Save PNG screenshot inside captures/ directory"},
-@@ -3932,6 +4163,8 @@
+@@ -3932,6 +4180,8 @@
      lua_newtable(L);
      lua_newtable(L);
      lua_setfield(L, -2, "state");
@@ -681,7 +698,7 @@
      lua_setfield(L, -2, "game");
  
      /* Self-reference _G inside sandbox */
-@@ -3986,6 +4219,7 @@
+@@ -3986,6 +4236,7 @@
      if (rt->mod_dir_buf[0]) eng_vfs_mount(rt->vfs, rt->mod_dir_buf, 20, false);
  
      eng_platform_config_t pcfg = eng_platform_default_config();
@@ -689,7 +706,7 @@
      pcfg.width = c.width > 0 ? c.width : 640;
      pcfg.height = c.height > 0 ? c.height : 480;
      pcfg.headless = c.headless || c.is_server;
-@@ -4002,6 +4236,19 @@
+@@ -4002,6 +4253,31 @@
      eng_input_bind_key(rt->input, "jump", SDL_SCANCODE_SPACE);
      eng_input_bind_key(rt->input, "fire", SDL_SCANCODE_RETURN);
      eng_input_bind_key(rt->input, "interact", SDL_SCANCODE_E);
@@ -704,12 +721,24 @@
 +    eng_input_bind_key(rt->input, "cast", SDL_SCANCODE_2);
 +    eng_input_bind_key(rt->input, "map", SDL_SCANCODE_M);
 +    eng_input_bind_gamepad_button(rt->input, "map", SDL_GAMEPAD_BUTTON_BACK);
++    eng_input_bind_key(rt->input, "armory", SDL_SCANCODE_I);
++    eng_input_bind_gamepad_button(rt->input, "armory", SDL_GAMEPAD_BUTTON_RIGHT_STICK);
++    eng_input_bind_key(rt->input, "arm_prev", SDL_SCANCODE_LEFT);
++    eng_input_bind_key(rt->input, "arm_next", SDL_SCANCODE_RIGHT);
++    eng_input_bind_gamepad_button(rt->input, "arm_prev", SDL_GAMEPAD_BUTTON_DPAD_LEFT);
++    eng_input_bind_gamepad_button(rt->input, "arm_next", SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
++    eng_input_bind_key(rt->input, "arm_str", SDL_SCANCODE_Z);
++    eng_input_bind_key(rt->input, "arm_agi", SDL_SCANCODE_X);
++    eng_input_bind_key(rt->input, "arm_salvage", SDL_SCANCODE_BACKSPACE);
++    eng_input_bind_gamepad_button(rt->input, "arm_str", SDL_GAMEPAD_BUTTON_DPAD_UP);
++    eng_input_bind_gamepad_button(rt->input, "arm_agi", SDL_GAMEPAD_BUTTON_DPAD_DOWN);
++    eng_input_bind_gamepad_button(rt->input, "arm_salvage", SDL_GAMEPAD_BUTTON_LEFT_STICK);
 +    eng_input_bind_axis_gamepad(rt->input, "aim_x", SDL_GAMEPAD_AXIS_RIGHTX, 1.0f);
 +    eng_input_bind_axis_gamepad(rt->input, "aim_y", SDL_GAMEPAD_AXIS_RIGHTY, -1.0f);
      eng_input_bind_mouse_button(rt->input, "fire", 1);
      /* Local 3-player cooperative keyboard bindings (WASD+E, IJKL+U, Arrows+Return) + Tab/C/V/1/2/4 */
      eng_input_bind_key(rt->input, "p1_up", SDL_SCANCODE_W);
-@@ -4028,7 +4275,7 @@
+@@ -4028,7 +4304,7 @@
      rt->xr = eng_xr_create();
      rt->assets = eng_asset_cache_create(rt->vfs);
      rt->renderer = eng_renderer_create(rt->vfs, rt->assets, pcfg.width, pcfg.height);
@@ -718,7 +747,7 @@
      rt->portals = eng_portal_sys_create();
      rt->physics = eng_physics_create();
      eng_physics_set_fluid_sampler(rt->physics, rt_sample_water_fluid_cb, rt);
-@@ -4165,6 +4412,7 @@
+@@ -4165,6 +4441,7 @@
      eng_input_destroy(rt->input);
      eng_platform_destroy(rt->plat);
      eng_vfs_destroy(rt->vfs);
@@ -726,7 +755,7 @@
      free(rt);
  }
  
-@@ -4478,7 +4726,7 @@
+@@ -4478,7 +4755,7 @@
  
      /* Advance procedural IK gaits on rigged animals & NPCs */
      for (size_t i = 0; i < rt->visual_count; i++) {
@@ -735,7 +764,7 @@
          if (v->has_rig) {
              v->gait_phase += dt;
              eng_anim_step_gait(&v->skel, &v->gait, v->gait_phase, v->gait_speed, &v->pose);
-@@ -4517,7 +4765,7 @@
+@@ -4517,7 +4794,7 @@
      }
  
      for (size_t i = 0; i < rt->visual_count; i++) {
@@ -744,7 +773,7 @@
          if (!eng_ecs_alive(eng_scene_ecs(rt->scene), v->ent) || v->mesh_id == 0) continue;
          const eng_mat4_t *wm = eng_scene_get_world_matrix(rt->scene, v->ent);
          if (!wm) continue;
-@@ -4547,6 +4795,7 @@
+@@ -4547,6 +4824,7 @@
      }
  
      rt->hud_text_count = 0;
@@ -752,7 +781,7 @@
      if (!call_sandbox_fn(rt, "draw", 0, 0.0f, err_buf, err_cap)) return false;
  
      /* Flush queued HUD labels/bars */
-@@ -4565,6 +4814,11 @@
+@@ -4565,6 +4843,11 @@
      return true;
  }
  
@@ -810,7 +839,7 @@
 +    bool failed;
 +    bool touch_targeting;
 +    struct { float x, y; bool pending, spell, force; } tap;
-+    struct { char name[24]; bool held, pressed; } actions[16];
++    struct { char name[24]; bool held, pressed; } actions[32];
  } g_web = {0};
  
  static void eng_web_tick_one(void) {
@@ -896,7 +925,7 @@
              hands[h].trigger = hp[7];
              hands[h].grip = hp[8];
              hands[h].thumbstick = (eng_vec2_t){hp[9], hp[10]};
-+            hands[h].button_mask = hp[11] >= 3.0f ? 1u : 0u;
++            hands[h].button_mask = ((unsigned)hp[11] >> 1u) & 3u;
          }
      }
      eng_xr_submit_frame_state(eng_runtime_xr(g_web.rt), (uint32_t)fbo_id, &head, eyes, hands);
@@ -1032,7 +1061,7 @@
  
 --- a/src/eng_xr.c
 +++ b/src/eng_xr.c
-@@ -118,15 +118,15 @@
+@@ -118,15 +118,21 @@
      }
  
      if (inp) {
@@ -1050,6 +1079,12 @@
 +        eng_input_inject_axis(inp, "move_y", left->pose.tracked ? -left->thumbstick.y : 0.0f);
 +        eng_input_inject_axis(inp, "aim_x", right->pose.tracked ? right->thumbstick.x : 0.0f);
 +        eng_input_inject_axis(inp, "aim_y", right->pose.tracked ? -right->thumbstick.y : 0.0f);
++        eng_input_inject_action(inp, "armory", right->pose.tracked && (right->button_mask & 2u));
++        eng_input_inject_action(inp, "arm_prev", left->pose.tracked && left->thumbstick.x < -0.65f);
++        eng_input_inject_action(inp, "arm_next", left->pose.tracked && left->thumbstick.x > 0.65f);
++        eng_input_inject_action(inp, "arm_str", left->pose.tracked && left->thumbstick.y < -0.65f);
++        eng_input_inject_action(inp, "arm_agi", left->pose.tracked && left->thumbstick.y > 0.65f);
++        eng_input_inject_action(inp, "arm_salvage", left->pose.tracked && (left->button_mask & 2u));
 +        eng_input_inject_action(inp, "cast", left->pose.tracked && left->trigger > 0.5f);
 +        eng_input_inject_action(inp, "interact", left->pose.tracked && ((left->button_mask & 1u) || left->grip > 0.5f));
 +        eng_input_inject_action(inp, "fire", right->pose.tracked && right->trigger > 0.5f);
@@ -1137,6 +1172,15 @@
          float py = (fw < 640.0f) ? 8.0f : (fh - 36.0f);
 --- a/src/eng_input.c
 +++ b/src/eng_input.c
+@@ -11,7 +11,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#define ENG_MAX_ACTIONS 64
++#define ENG_MAX_ACTIONS 96
+ #define ENG_MAX_AXES 32
+ 
+ typedef struct {
 @@ -23,6 +23,7 @@
      bool injected_down;
      bool prev_down;

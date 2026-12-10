@@ -6,18 +6,19 @@ A retro 3D action dungeon crawler set in an endless, seeded world. Pursue the ra
 
 ## Play
 
-The red Life globe and blue Focus globe flank the skill belt. Sword and Spell show their mastery rank and progress toward the next one. A dark sweep shows recovery, and a dimmed spell shows insufficient Focus. Hover over a foe or tap it to highlight it and see its name and remaining health. The area map shows the actual rooms, roads and crossings, with nearby enemies and story objectives.
+The red Life globe and blue Focus globe flank the skill belt. The first belt slot shows the equipped weapon. Both attack slots show mastery progress. A dark sweep shows recovery, and a dimmed spell shows insufficient Focus. Hover over a foe or tap it to highlight it and see its name and remaining health. The area map shows the actual rooms, roads and crossings, with nearby enemies and story objectives.
 
 | Action | Keyboard and mouse | Gamepad | WebXR |
 | --- | --- | --- | --- |
 | Move | Left-click a destination, or use WASD / arrows | Left stick | Left stick |
-| Sword | Left-click a foe to approach and strike. Hold to repeat. Use 1 or Enter to swing in place | West face button | Right trigger |
+| Equipped weapon | Left-click a foe to approach and strike. Hold to repeat. Use 1 or Enter to swing in place | West face button | Right trigger |
 | Spell | Right click, Q or 2 | Right shoulder | Left trigger |
 | Dodge | Space or Shift | South face button | Right grip or primary face button |
 | Interact | E or click a cleared story marker | East face button | Left grip or primary face button |
+| Armory | I | Right stick click | Right secondary face button |
 | Area map | M or click the minimap | Back / Select | — |
 
-Manual movement and dodging cancel a mouse order. On mobile web, move with the stick and tap an enemy to use the selected Sword or Spell. Tap an attack button and then the ground to force one attack. **Map** opens the area map. Press H or use the browser's **Menu** button to pause and open the field guide.
+Manual movement and dodging cancel a mouse order. On mobile web, move with the stick and tap an enemy to use the equipped weapon or selected spell. Tap an attack button and then the ground to force one attack. **Map** opens the area map. Press H or use the browser's **Menu** button to pause and open the field guide.
 
 Clear a story site and interact at its gold marker to advance the objective. Follow the gold sparks to walk to the next site. At the tollhouse, the two markers offer different choices. You can explore in any direction from the farm and keep walking after the ending.
 
@@ -27,9 +28,21 @@ The world grows in 144-meter chunks. Each generated dungeon chunk has nine conne
 
 Each procedural dungeon chunk contains **36–45 enemies** spread across nine rooms. Story landmarks have four additional guard posts. Packs combine frontline fighters with specialists. A knifeman circles your flank, a pikeman commits to a straight thrust, and a sapper marks the ground before the blast. Bonecallers and cantors can heal a wounded ally during an interruptible channel. The Barrow Bell Ogre and Glasshorn Colossus bring these tactics to the larger voxel enemies. On quiet stretches, patrols intercept your route and signal their arrival.
 
-Every defeated enemy leaves crowns and supplies. Three coffers per chunk hold larger rewards. Walk near a coffer to open it and near the spilled loot to collect it. Iron edges strengthen swords, ember seals strengthen spells, and grave wards reduce incoming damage. The strongest piece of each type equips automatically. Use an opened coffer to spend 12 crowns and refill Life and Focus.
+Every defeated enemy leaves crowns and supplies. Three coffers per chunk hold larger rewards. Walk near a coffer to open it and near the spilled loot to collect it. Iron edges strengthen weapon attacks, ember seals strengthen spells, and grave wards reduce incoming damage. The strongest piece of each type equips automatically. Use an opened coffer to spend 12 crowns and refill Life and Focus.
 
 Layered ash fog parts around what the hero can see. The map remembers explored ground and discovered coffers. Enemies stay visible and targetable only while in sight. Your purse, equipment, uncollected loot and explored terrain persist for each campaign seed.
+
+## Weapons and proficiency
+
+Start with a pitchfork, work knife, cudgel and sling. Open **Armory** in the browser or press **I**. Choose a family, browse your weapons and select **Equip**. The armory pauses combat. On a controller use the D-pad to browse or allocate attributes and the East button to equip. In VR use the left stick to browse or train and the left grip to equip.
+
+Blades, Axes and bludgeons, Polearms and Ranged each have **16 subtypes**. Their damage mix, reach, sweep or thrust lane, wind-up and recovery define how they fight. Ranged weapons have projectile travel time. A hit grants practice once for the attack, in proportion to its commitment time. Family ranks run from 0 to 10. Standard, specialist and master weapons unlock at ranks 2, 5 and 8. Returning heroes carry their sword practice into Blades and start with a short sword or arming sword equipped.
+
+The hero starts with 10 Strength and 10 Agility. A new overall power tier awards two points. Inspect a weapon to see how it weights these attributes, its full-hit chance against a raider and its trained damage. A graze deals one quarter of a full hit. Armor, shields and penetration affect the final blow.
+
+Ordinary foes have a one-in-twelve chance to leave a weapon. Coffers and champions roll twice and award the rarer result. Chapter bosses always drop Rare or better. Worn, Sound, Fine and Masterwork craftsmanship modifies base damage. Field weapon rarity ranges from Common (60%) through Uncommon (28%), Rare (10%), Epic (1.8%) and Legendary (0.19%) to Mythic (0.01%). A boss weapon has a 0.2% Mythic chance. The armory holds 96 weapons. Salvage a spare for crowns to free a slot. A weapon pile stays on the ground while the armory is full.
+
+In seed **662047**, the coffer beside Ashwick Farm holds **The Last Furrow**. Equip it and land three full thrusts to send a spectral furrow through enemies in a line. The web trial stores its progress in a separate save slot. [Play The Last Furrow trial](https://stbange.github.io/massive/?trial=last-furrow)
 
 ## Native and web builds
 
@@ -62,6 +75,7 @@ The web build loads assets relative to its page and stores checkpoints in Indexe
 
 - `game/scripts/content.lua` defines chapter palettes, story motives and enemies. `campaign.lua` connects the story sites, `chunks.lua` generates the dungeon layouts, and `stream.lua` loads terrain and encounters as the hero moves.
 - `content.lua` defines pack roles and variant art. `encounters.lua` controls travel pacing, `spoils.lua` handles drops and coffers, and `sight.lua` tracks exploration. `tools/draw_encounters.py` rebuilds the external warband and loot art.
+- `game/scripts/weapon_catalog.lua` defines the 64 subtypes and stable item IDs. `weapons.lua` rolls and saves equipment, `weapon_combat.lua` resolves attacks, and `armory.lua` applies equipment choices. `tools/draw_weapons.py` draws the item icons.
 - `game/scripts/hud.lua` lays out the combat interface. `tools/draw_hud.py` rebuilds its external atlas using Pillow and the fonts in `web/fonts/`.
 - `game/assets/` contains the sprite atlas, textures, OBJ props, articulated voxel parts and WAV sounds. Content edits take effect when the game restarts. Web distributables use `manifest.json` to fetch the external files.
 - `game/saves/` contains two alternating campaign checkpoints and a small record for each chunk with defeated roaming enemies. Back up the folder to keep a native campaign.
@@ -76,7 +90,7 @@ python3 build-engine/.agents/skills/engine-conformity-check/scripts/check_confor
 python3 tests/run_game.py build-native/engine
 ```
 
-GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, three measured out-and-back patrol routes, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
+GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, three measured out-and-back patrol routes, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, weapon drops, armory controls, isolated trial saves, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
 
 ## Licenses
 

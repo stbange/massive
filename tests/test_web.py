@@ -236,6 +236,18 @@ def test(browser, url, screenshots):
     expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=52000)
     desktop.wait_for_function('sightUpload.visible && sightUpload.unknown && sightUpload.fading')
     expect(desktop.locator('#touch')).to_be_hidden()
+    desktop.get_by_role('button', name='Armory', exact=True).click()
+    rack = desktop.get_by_role('dialog', name='Armory')
+    expect(rack).to_be_visible()
+    expect(rack.locator('#arm-number')).to_contain_text('of 5')
+    expect(rack.locator('#arm-damage')).to_contain_text('damage')
+    if screenshots: desktop.screenshot(path=screenshots / 'armory.png')
+    rack.get_by_role('button', name='Ranged', exact=True).click()
+    expect(rack.locator('#arm-name')).to_have_text("Shepherd's sling")
+    rack.get_by_role('button', name='Equip', exact=True).click()
+    expect(rack.locator('#arm-training')).to_contain_text('Equipped')
+    rack.get_by_role('button', name='Close armory').click()
+    expect(rack).to_be_hidden()
     desktop.wait_for_function("""() => new Promise(resolve => {
       const request = indexedDB.open('/games/massive/saves');
       request.onerror = () => resolve(false);
@@ -262,6 +274,32 @@ def test(browser, url, screenshots):
     expect(desktop.get_by_role('button', name='Continue journey')).to_be_enabled(timeout=30000)
     desktop.get_by_role('button', name='Continue journey').click()
     expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=30000)
+    desktop.keyboard.press('i')
+    expect(rack.locator('#arm-name')).to_have_text("Shepherd's sling")
+    expect(rack.locator('#arm-training')).to_contain_text('Equipped')
+    desktop.keyboard.press('Escape')
+    expect(rack).to_be_hidden()
+    # The named trial uses natural loot and its own IndexedDB mount.
+    desktop.unroute('**/games/massive/scripts/main.lua')
+    trial = url.split('?')[0] + '?trial=last-furrow'
+    desktop.goto(trial, wait_until='domcontentloaded')
+    desktop.get_by_role('button', name='Begin journey').click(timeout=30000)
+    desktop.locator('#canvas').focus()
+    desktop.keyboard.down('d')
+    try:
+        expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=45000)
+    finally:
+        desktop.keyboard.up('d')
+    desktop.get_by_role('button', name='Armory', exact=True).click()
+    expect(rack.locator('#arm-name')).to_have_text('The Last Furrow')
+    expect(rack.locator('#arm-grade')).to_contain_text('Mythic')
+    rack.get_by_role('button', name='Equip', exact=True).click()
+    expect(rack.locator('#arm-training')).to_contain_text('Equipped')
+    if screenshots: desktop.screenshot(path=screenshots / 'last-furrow.png')
+    desktop.goto(url, wait_until='domcontentloaded')
+    desktop.get_by_role('button', name='Continue journey').click(timeout=30000)
+    desktop.get_by_role('button', name='Armory', exact=True).click()
+    expect(rack.locator('#arm-name')).to_have_text("Shepherd's sling")
     desktop.close()
 
     phone = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
@@ -281,9 +319,15 @@ def test(browser, url, screenshots):
     start(phone, url, errors)
     expect(phone.locator('#touch')).to_be_visible()
     expect(phone.get_by_role('group', name='Aim joystick')).to_have_count(0)
-    for name in ('Sword', 'Spell', 'Dodge', 'Use'):
+    for name in ('Attack with Pitchfork', 'Spell', 'Dodge', 'Use'):
         expect(phone.get_by_role('button', name=name, exact=True)).to_be_visible()
-    sword = phone.get_by_role('button', name='Sword', exact=True)
+    phone.get_by_role('button', name='Armory', exact=True).tap()
+    mobile_rack = phone.get_by_role('dialog', name='Armory')
+    mobile_rack.get_by_role('button', name='Axes & bludgeons').tap()
+    mobile_rack.get_by_role('button', name='Equip', exact=True).tap()
+    expect(mobile_rack.locator('#arm-training')).to_contain_text('Equipped')
+    mobile_rack.get_by_role('button', name='Close armory').tap()
+    sword = phone.get_by_role('button', name='Attack with Cudgel', exact=True)
     spell = phone.get_by_role('button', name='Spell', exact=True)
     hint = phone.locator('#attack-hint')
     expect(sword).to_have_attribute('aria-pressed', 'true')
@@ -353,7 +397,7 @@ def test(browser, url, screenshots):
     wait_mobile('start 5 4')
     phone.close()
     assert not errors, errors
-    print('Chromium WebGL2, mouse orders, animated fog, coffer loot and purse restore, combat HUD, map, pause, simulated XR and mobile travel passed')
+    print('Chromium WebGL2, mouse orders, animated fog, coffer weapon, equipment persistence, mobile armory, combat HUD, map, pause, simulated XR and mobile travel passed')
 
 
 def main():

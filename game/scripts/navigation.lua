@@ -65,7 +65,7 @@ function M.step(w,p,input,dt,combat)
         o.x,o.z=e.x,e.z
     end
     local dx,dz,d=combat.direction(o.x-p.x,o.z-p.z)
-    if e and d<=combat.technique('sword',p.sword).range+e.radius and w.visible(p.x,p.z,e.x,e.z) then
+    if e and d<=combat.equipped_move(p).range+e.radius and w.visible(p.x,p.z,e.x,e.z) then
         input.ax,input.az=dx,dz
         if p.wait<=dt and p.evade<=dt then
             o.struck=true

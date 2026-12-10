@@ -10,6 +10,7 @@ local navigation = include("scripts/navigation.lua")
 local sight=include("scripts/sight.lua")
 local spoils=include("scripts/spoils.lua")
 local encounters=include("scripts/encounters.lua")
+local armory=include("scripts/armory.lua")
 local S = game.state
 local derive = eng.gen.seed_derive
 
@@ -63,7 +64,7 @@ local function load_area(c)
     local w=S.world
     stream.clear(w)
     S.journey=c
-    w.seed,w.bag=c.seed,spoils.bag(c.seed)
+    w.seed,w.bag=c.seed,spoils.bag(c.seed,c.sword)
     w.sight={wait=0}
     w.director={quiet=0,check=0,sequence=0,pack={}}
     w.at_coffer=false
@@ -72,6 +73,12 @@ local function load_area(c)
     local m=activate(c)
     local p=combat.hero(c.x or m.start[1],c.z or m.start[2],c)
     p.blade,p.ward,p.sigil=w.bag.blade,w.bag.ward,w.bag.sigil
+    p.arms=w.bag.arms
+    local practice=0
+    for _,xp in ipairs(p.arms.xp) do practice=practice+math.floor(xp/430) end
+    p.sword=math.max(p.sword,practice)
+    armory.milestone(p.arms,math.max(c.chapter-1,combat.rank(p.sword),combat.rank(p.spell)))
+    w.arm_open,w.arm_dirty,w.last_weapon,w.review,w.arm_index,w.arm_unsaved=false,true,nil,nil,nil,false
     S.hero,S.banner,S.banner_time=p,nil,0
     S.restart_time,S.clock,S.ambient,S.retry_at=0,0,0,0
     S.last_xp,S.last_spell=combat.rank(c.sword),combat.rank(c.spell)
@@ -94,7 +101,8 @@ local function store()
     for i,e in ipairs(w.quest) do
         if e.hp<=0 then c.cleared=c.cleared+2^(i-1) end
     end
-    if not campaign.save(c,eng.save.write) then save_warning() end
+    local equipment_saved=spoils.save_bag(w,w.bag)
+    if not campaign.save(c,eng.save.write) or not equipment_saved then save_warning() end
 end
 
 local function newest_seed()
@@ -115,7 +123,10 @@ function init()
     end
     w.signal=function(event,p,a)
         presentation.signal(w,event,p,a)
-        if a and a.hits>0 then w.director.quiet=0 end
+        if a and a.hits>0 then
+            w.director.quiet=0
+            if a.move.item and not spoils.save_bag(w,w.bag) then w.arm_unsaved=true;save_warning() end
+        end
         if a and a.victim then w.recent,w.target_time=a.victim,2.5 end
         if a and a.kills then
             for _,e in ipairs(a.kills) do if spoils.fallen(w,e)==false then save_warning() end end
@@ -176,6 +187,7 @@ function update(dt)
     if new_game then restart();return end
     if paused then return end
     local p, w, c = S.hero, S.world, S.journey
+    if p.hp>0 and armory.input(w,p,hud.arm_hit) then return end
     S.clock = S.clock + dt
     S.banner_time = math.max(0,S.banner_time-dt)
     S.restart_time = math.max(0,S.restart_time-dt)
@@ -272,8 +284,14 @@ function update(dt)
     w.nearby=nearby
     for _,e in ipairs(nearby) do combat.step_enemy(e,p,dt,w) end
     local r, s = combat.rank(p.sword), combat.rank(p.spell)
+    if armory.milestone(p.arms,math.max(r,s,c.chapter-1)) then
+        w.arm_unsaved,w.arm_dirty=true,true
+    end
+    if w.arm_unsaved and S.clock>=S.retry_at then
+        if spoils.save_bag(w,w.bag) then w.arm_unsaved=false else S.retry_at=S.clock+2;save_warning() end
+    end
     if r > S.last_xp or s > S.last_spell then
-        S.banner = r > S.last_xp and "Sword mastery increased. Your strikes reach farther."
+        S.banner = r > S.last_xp and "Weapon mastery increased. Your strikes reach farther."
             or "Spell mastery increased. Your fire strikes a wider line."
         S.banner_time, S.last_xp, S.last_spell = 3.5, r, s
     end
@@ -331,5 +349,14 @@ function draw()
     if p.hp>0 and w.can_restock and not note and w.pickup_time<=0 then note="Use supplies  /  Refill for 12 crowns" end
     spoils.draw(w,p)
     presentation.draw(w,p)
-    if eng.xr.is_active() then presentation.xr_vitals(w,p) else hud.draw(w,p,c,combat,line,note) end
+    if w.arm_dirty then
+        w.review=armory.card(w,p)
+        local weapon=p.arms.items[p.arms.equipped]
+        w.web_arm=eng.render.armory_card(w.arm_open,weapon.id,table.concat(w.review.lines,"\n"),w.review.id,w.review.rarity,w.review.flags)
+        w.arm_dirty=false
+    end
+    if eng.xr.is_active() then
+        presentation.xr_vitals(w,p)
+        if w.arm_open then hud.xr_armory(w,p) end
+    else hud.draw(w,p,c,combat,line,note) end
 end

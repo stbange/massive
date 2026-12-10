@@ -147,10 +147,10 @@ local function actor(w, e, kind)
 end
 
 function M.signal(w, event, p, a)
-    local sound = event == "enemy" and "impact" or event
+    local sound = (event == "enemy" or event=="shot_hit") and "impact" or event
     if event=="enemy" and p.heal_x then sound="loot" end
     eng.audio.play(w.assets.audio[sound], p.x-w.base_x, .8, p.z-w.base_z, 0)
-    if event == "dodge" then return end
+    if event == "dodge" or event=="shot_hit" or (a and a.move.item and a.move.item.speed>0) then return end
     local i = w.effect_index % #w.effects + 1
     w.effect_index = i
     local e = w.effects[i]
@@ -161,6 +161,10 @@ function M.signal(w, event, p, a)
         e.life,e.reach=.37,p.heal_x and 1.4 or (p.def.style=="pulse" and p.def.range or 2.8)
         eng.scene.set_pos(e.node,0,-12,0)
         return
+    end
+    if a and a.move.item then
+        local item=a.move.item
+        p.weapon_trace={x=p.x,z=p.z,dx=a.x,dz=a.z,reach=a.move.range,arc=item.arc,kind=item.kind,life=.18}
     end
     local cast = event == "spell"
     local dir_x, dir_z = p.ax, p.az
@@ -177,6 +181,10 @@ function M.signal(w, event, p, a)
 end
 
 function M.step(w, p, dt, tx, tz)
+    if p.weapon_trace then
+        p.weapon_trace.life=p.weapon_trace.life-dt
+        if p.weapon_trace.life<=0 then p.weapon_trace=nil end
+    end
     for _, e in ipairs(w.effects) do
         if e.life > 0 then
             e.life = math.max(0, e.life - dt)
@@ -215,6 +223,47 @@ end
 
 function M.draw(w, p)
     actor(w,p,"hero")
+    if p.arms and p.hp>0 then
+        local item=p.arms.items[p.arms.equipped]
+        local cell=item.id-1
+        local u,v=cell%16/16,math.floor(cell/16)/4
+        local offset=p.attack and .72 or .40
+        local size=math.min(1.7,.67+item.reach/430)
+        eng.render.draw_sprite(p.x-w.base_x+p.ax*offset,.45,p.z-w.base_z+p.az*offset,size,size,
+            w.assets.tex.weapons,.90,.86,.75,0,false,{u,v,u+1/16,v+.25})
+    end
+    local trace=p.weapon_trace
+    if trace then
+        local spread=trace.arc>0 and math.rad(trace.arc)*.5 or 0
+        local phase=1-trace.life/.18
+        for n=1,7 do
+            local angle=spread*(2*(n/7+phase)*.5-1)
+            local dx=trace.dx*math.cos(angle)-trace.dz*math.sin(angle)
+            local dz=trace.dz*math.cos(angle)+trace.dx*math.sin(angle)
+            local d=trace.reach*(spread>0 and .84 or n/7)
+            local x,z=trace.x+dx*d,trace.z+dz*d
+            if w.in_sight(x,z) then eng.render.draw_sprite(x-w.base_x,.65,z-w.base_z,.32,.38,w.assets.tex.spark,
+                trace.kind==2 and .7 or 1,.79,trace.kind==2 and 1 or .59,0,true,nil,nil,1-phase) end
+        end
+    end
+    for _,shot in ipairs(p.shots or {}) do
+        for k=0,3 do
+            local d=math.max(0,shot.distance-k*.31)
+            local x,z=shot.ox+shot.x*d,shot.oz+shot.z*d
+            if w.in_sight(x,z) then eng.render.draw_sprite(x-w.base_x,.85,z-w.base_z,.35,.27,w.assets.tex.spark,1,.83,.5,0,true) end
+        end
+    end
+    local echo=p.weapon_echo
+    if echo then
+        local t=1-echo.life/.42
+        for k=1,20 do
+            local d=echo.length*(echo.radial and t or k/20*t)
+            local dx,dz=echo.dx,echo.dz
+            if echo.radial then dx,dz=math.cos(k*math.pi/10),math.sin(k*math.pi/10) end
+            local x,z=echo.x+dx*d,echo.z+dz*d
+            if w.in_sight(x,z) then eng.render.draw_sprite(x-w.base_x,.25+math.sin(t*math.pi)*.35,z-w.base_z,.8,1.1,w.assets.tex.spark,.75,.86,1,0,true) end
+        end
+    end
     for _, e in ipairs(w.enemies) do
         if w.in_sight(e.x,e.z) then
             if not e.root then actor(w,e,e.def.sprite) end

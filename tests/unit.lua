@@ -471,6 +471,8 @@ end
 
 assert(loadfile("tests/warbands.lua"))()(open,definition,rules,visual)
 
+assert(loadfile("tests/weapons.lua"))()(open,rules,visual)
+
 debug.sethook()
 local output=assert(io.open(arg[1],'w'))
 for file, hits in pairs(marks) do

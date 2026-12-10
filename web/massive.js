@@ -4,7 +4,9 @@
 const el = (id) => document.getElementById(id);
 const canvas = el('canvas');
 const theater = el('theater');
-const gameDirectory = '/games/massive';
+const packagedGame = 'games/massive';
+const furrowTrial = new URLSearchParams(location.search).get('trial') === 'last-furrow';
+const gameDirectory = furrowTrial ? '/games/massive-furrow' : '/games/massive';
 const saveDirectory = `${gameDirectory}/saves`;
 const coarse = matchMedia('(pointer: coarse)');
 let touch = coarse.matches || navigator.maxTouchPoints > 0;
@@ -234,7 +236,7 @@ async function enterXR() {
         handData.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w,
           pad?.buttons[0]?.value || 0, pad?.buttons[1]?.value || 0,
           pad?.axes[2] ?? pad?.axes[0] ?? 0, pad?.axes[3] ?? pad?.axes[1] ?? 0,
-          pad?.buttons[4]?.pressed ? 3 : 1], index);
+          1 + (pad?.buttons[4]?.pressed ? 2 : 0) + (pad?.buttons[5]?.pressed ? 4 : 0)], index);
       }
       Module.HEAPF32.set(handData, hands >> 2);
       Module._eng_web_submit_xr_frame(fboId, head, eyes, viewports, hands);
@@ -257,7 +259,7 @@ async function setupGame() {
     await Promise.all(manifest.files.slice(i, i + 16).map(async (path) => {
       const response = await fetch(path);
       if (!response.ok) throw new Error(`Could not load ${path}.`);
-      const dest = `/${path}`;
+      const dest = path.startsWith(packagedGame + '/') ? gameDirectory + path.slice(packagedGame.length) : `/${path}`;
       fs.mkdirTree(dest.substring(0, dest.lastIndexOf('/')));
       fs.writeFile(dest, new Uint8Array(await response.arrayBuffer()));
     }));
@@ -278,10 +280,14 @@ async function setupGame() {
     el('menu-region').textContent = 'Your journey';
     el('menu-story').textContent = 'Return to your last checkpoint.';
   }
+  if (furrowTrial && !resume) {
+    el('menu-region').textContent = 'The Last Furrow';
+    el('menu-story').textContent = 'Walk to the coffer beside the farm. Open the Armory to equip what you find.';
+  }
   el('play').disabled = false;
   el('play').addEventListener('click', () => {
     document.body.setAttribute('data-playing', '');
-    const seedArg = new URLSearchParams(location.search).get('seed');
+    const seedArg = furrowTrial ? '662047' : new URLSearchParams(location.search).get('seed');
     const seed = /^[1-9][0-9]{0,9}$/.test(seedArg || '') && Number(seedArg) <= 2147483646
       ? seedArg : String(crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1);
     try {
@@ -298,6 +304,7 @@ async function setupGame() {
     el('new-seed').hidden = false;
     el('touch-toggle').hidden = !(coarse.matches || navigator.maxTouchPoints > 0);
     el('tools-button').hidden = false;
+    el('armory-button').hidden = false;
     setTouch(touch);
     if (!persistent) feedback('Browser storage is unavailable. Checkpoints last for this tab.');
     navigator.xr?.isSessionSupported('immersive-vr').then((supported) => { el('xr').hidden = !supported; }).catch(() => {});
@@ -306,9 +313,36 @@ async function setupGame() {
 
 var Module = window.Module = {
   canvas, noInitialRun: true,
+  onArmory(open, equipped, card, item, rarity, flags) {
+    const rack = el('armory');
+    const lines = card.split('\n');
+    const attack = document.querySelector('[data-attack="sword"]');
+    attack.textContent = lines[11];
+    attack.setAttribute('aria-label', 'Attack with ' + lines[11]);
+    attack.dataset.weapon = String(equipped);
+    const iconPosition = (id) => ((id - 1) % 16 * 100 / 15) + '% ' + (Math.floor((id - 1) / 16) * 100 / 3) + '%';
+    attack.style.setProperty('--weapon-position', iconPosition(equipped));
+    if (!open || xrSession) {
+      if (rack.open) { rack.close(); canvas.focus({preventScroll:true}); }
+      return;
+    }
+    const ids = ['arm-name','arm-grade','arm-damage','arm-reach','arm-tempo','arm-armor','arm-training','arm-points','arm-trait','arm-number','arm-weights'];
+    ids.forEach((id, i) => { el(id).textContent = lines[i]; });
+    el('arm-trained').textContent = lines[12];
+    el('arm-icon').style.backgroundPosition = iconPosition(item);
+    rack.dataset.rarity = String(rarity);
+    rack.querySelectorAll('.arm-families button').forEach((btn, i) =>
+      btn.setAttribute('aria-pressed', String(i === Math.floor((item - 1) / 16))));
+    const button = (cmd) => rack.querySelector('[data-rack="arm_' + cmd + '"]');
+    button('equip').disabled = !(flags & 1);
+    button('salvage').disabled = !(flags & 2);
+    button('salvage').textContent = flags & 8 ? 'Confirm salvage' : 'Salvage';
+    button('str').disabled = button('agi').disabled = !(flags & 4);
+    if (!rack.open) { releaseAll(); rack.showModal(); }
+  },
   onCombatHud(life, focus, sword, spell, recovery, dodge, cost, use, map, place, quest, target, spoils) {
     const write = (id, value) => { if (el(id).textContent !== value) el(id).textContent = value; };
-    write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Sword ${sword}. Spell ${spell}.`);
+    write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Weapon mastery ${sword}. Spell ${spell}.`);
     write('hud-quest', `${place}. ${quest}`);
     write('hud-target', target);
     write('hud-loot', spoils);
@@ -336,7 +370,7 @@ const guide = el('guide');
 let confirmSeed = false;
 function pulse(name) { action(name, true); action(name, false); }
 function openGuide() {
-  if (guide.open) return;
+  if (guide.open || el('armory').open) return;
   releaseAll();
   action('_menu_pause', true);
   guide.showModal();
@@ -353,6 +387,24 @@ el('new-seed').addEventListener('click', () => {
   if (confirmSeed) { guide.close(); action('_menu_pause',false); pulse('new_campaign'); }
   else { confirmSeed = true; el('new-seed').textContent = 'Confirm new seed'; }
 });
+el('armory-button').addEventListener('click', () => pulse('armory'));
+for (const button of el('armory').querySelectorAll('[data-rack]')) {
+  button.addEventListener('click', () => pulse(button.dataset.rack));
+}
+el('armory').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  pulse('arm_close');
+});
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape' && el('armory').open) {
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (!event.repeat) pulse('arm_close');
+    return;
+  }
+  if (event.code === 'KeyI' && running && !guide.open && !xrSession && !event.repeat) {
+    event.preventDefault(); event.stopImmediatePropagation(); pulse('armory');
+  }
+}, true);
 el('map-button').addEventListener('click', () => { pulse('map'); canvas.focus({preventScroll:true}); });
 window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyH' && running && !xrSession && !event.repeat) {
