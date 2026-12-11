@@ -6,8 +6,13 @@ const canvas = el('canvas');
 const theater = el('theater');
 const packagedGame = 'games/massive';
 const furrowTrial = new URLSearchParams(location.search).get('trial') === 'last-furrow';
-const gameDirectory = furrowTrial ? '/games/massive-furrow' : '/games/massive';
+const libraryTrial = new URLSearchParams(location.search).get('trial') === 'grimoires';
+const gameDirectory = libraryTrial ? '/games/massive-library' : furrowTrial ? '/games/massive-furrow' : '/games/massive';
 const saveDirectory = `${gameDirectory}/saves`;
+if (libraryTrial) {
+  el('library-link').href = './';
+  el('library-link').textContent = 'Campaign';
+}
 const coarse = matchMedia('(pointer: coarse)');
 let touch = coarse.matches || navigator.maxTouchPoints > 0;
 let running = false;
@@ -284,10 +289,14 @@ async function setupGame() {
     el('menu-region').textContent = 'The Last Furrow';
     el('menu-story').textContent = 'Walk to the coffer beside the farm. Open the Armory to equip what you find.';
   }
+  if (libraryTrial && !resume) {
+    el('menu-region').textContent = 'The Ashwick Library';
+    el('menu-story').textContent = 'All ten grimoires are open. Prepare a mastered spell and take it onto the Toll Road.';
+  }
   el('play').disabled = false;
   el('play').addEventListener('click', () => {
     document.body.setAttribute('data-playing', '');
-    const seedArg = furrowTrial ? '662047' : new URLSearchParams(location.search).get('seed');
+    const seedArg = libraryTrial ? '39051' : furrowTrial ? '662047' : new URLSearchParams(location.search).get('seed');
     const seed = /^[1-9][0-9]{0,9}$/.test(seedArg || '') && Number(seedArg) <= 2147483646
       ? seedArg : String(crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1);
     try {
@@ -304,6 +313,7 @@ async function setupGame() {
     el('new-seed').hidden = false;
     el('touch-toggle').hidden = !(coarse.matches || navigator.maxTouchPoints > 0);
     el('tools-button').hidden = false;
+    el('book-button').hidden = false;
     el('armory-button').hidden = false;
     setTouch(touch);
     if (!persistent) feedback('Browser storage is unavailable. Checkpoints last for this tab.');
@@ -313,6 +323,8 @@ async function setupGame() {
 
 var Module = window.Module = {
   canvas, noInitialRun: true,
+  onGrimoire(open, card) { renderGrimoire(open, card); },
+  readGrimoireChoice() { return bookCommands.shift() || 0; },
   onArmory(open, equipped, card, item, rarity, flags) {
     const rack = el('armory');
     const lines = card.split('\n');
@@ -342,7 +354,7 @@ var Module = window.Module = {
   },
   onCombatHud(life, focus, sword, spell, recovery, dodge, cost, use, map, place, quest, target, spoils) {
     const write = (id, value) => { if (el(id).textContent !== value) el(id).textContent = value; };
-    write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Weapon mastery ${sword}. Spell ${spell}.`);
+    write('hud-vitals', `Life ${life}/100. Focus ${focus}/68. Weapon mastery ${sword}. Spell mastery ${spell}.`);
     write('hud-quest', `${place}. ${quest}`);
     write('hud-target', target);
     write('hud-loot', spoils);
@@ -370,7 +382,7 @@ const guide = el('guide');
 let confirmSeed = false;
 function pulse(name) { action(name, true); action(name, false); }
 function openGuide() {
-  if (guide.open || el('armory').open) return;
+  if (guide.open || el('armory').open || el('grimoire').open) return;
   releaseAll();
   action('_menu_pause', true);
   guide.showModal();
@@ -387,6 +399,75 @@ el('new-seed').addEventListener('click', () => {
   if (confirmSeed) { guide.close(); action('_menu_pause',false); pulse('new_campaign'); }
   else { confirmSeed = true; el('new-seed').textContent = 'Confirm new seed'; }
 });
+const bookCommands = [];
+let bookChapter = 0;
+const bookDialog = el('grimoire');
+function renderGrimoire(open, text) {
+  const l = text.split('\n');
+  const id = Number(l[1]), school = Math.floor((id - 1) / 10);
+  const attack = document.querySelector('[data-attack="spell"]');
+  attack.textContent = l[0];
+  attack.setAttribute('aria-label', 'Cast ' + l[0]);
+  attack.style.setProperty('--school-position', ((Number(l[22]) - 1) * 100 / 15) + '% 0%');
+  if (!open || xrSession) {
+    if (bookDialog.open) { bookDialog.close(); canvas.focus({preventScroll:true}); }
+    bookCommands.length = 0;
+    return;
+  }
+  const schoolPicker = el('book-school');
+  const levels = l[21].split(',');
+  l[19].split('\t').forEach((name, i) => {
+    if (!schoolPicker.options[i]) schoolPicker.add(new Option('', String(i)));
+    schoolPicker.options[i].textContent = name + (Number(levels[i]) ? ' · ' + levels[i] + '/10' : ' · undiscovered');
+  });
+  schoolPicker.value = String(school);
+  const list = el('book-chapters');
+  l[20].split('\t').forEach((name, i) => {
+    let b = list.children[i];
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; list.append(b);
+      b.addEventListener('click', () => bookCommands.push(Number(b.dataset.id)));
+    }
+    const n = school * 10 + i + 1;
+    b.dataset.id = String(n); b.dataset.locked = String(i >= Number(l[3]));
+    b.textContent = String(i + 1).padStart(2, '0') + '  ' + name;
+    b.setAttribute('aria-pressed', String(n === id));
+  });
+  el('book-volume').textContent = l[4];
+  el('book-seal').style.backgroundPosition = (school * 100 / 15) + '% 0%';
+  el('book-level').textContent = l[8];
+  el('book-spell').textContent = l[5];
+  el('book-effect').textContent = l[6];
+  el('book-progress').textContent = l[9];
+  el('book-cost').textContent = l[10] + ' Focus per cast';
+  el('book-wide').textContent = l[11] + ' · Reach';
+  el('book-deep').textContent = l[12] + ' · Potency';
+  el('book-wide').setAttribute('aria-pressed', String(l[13] === '1'));
+  el('book-deep').setAttribute('aria-pressed', String(l[13] === '2'));
+  el('book-forms').disabled = Number(l[7]) < 5 || l[15] !== '1';
+  el('book-signature').textContent = (Number(l[7]) < 5 ? 'Forms open at mastery 5. ' : '') + l[18];
+  el('book-status').textContent = l[17] || l[16];
+  el('book-prepare').disabled = l[15] !== '1' || id === Number(l[14]);
+  el('book-prepare').textContent = id === Number(l[14]) ? 'Prepared' : 'Prepare';
+  bookChapter = id;
+  if (!bookDialog.open) { releaseAll(); bookDialog.showModal(); }
+}
+el('book-school').addEventListener('change', event => bookCommands.push(Number(event.target.value) * 10 + 1));
+el('book-button').addEventListener('click', () => pulse('grimoire'));
+el('book-close').addEventListener('click', () => bookCommands.push(-4));
+el('book-wide').addEventListener('click', () => bookCommands.push(-1));
+el('book-deep').addEventListener('click', () => bookCommands.push(-2));
+el('book-prepare').addEventListener('click', () => {
+  if (bookChapter) { bookCommands.push(-3); primaryAttack = 'spell'; groundAttackArmed = false; updateAttackControls(); }
+});
+bookDialog.addEventListener('cancel', event => { event.preventDefault(); bookCommands.push(-4); });
+window.addEventListener('keydown', event => {
+  if (!running || guide.open || el('armory').open || xrSession) return;
+  if (event.code === 'KeyG' || (bookDialog.open && event.code === 'Escape')) {
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (!event.repeat) { if (bookDialog.open) bookCommands.push(-4); else pulse('grimoire'); }
+  }
+}, true);
 el('armory-button').addEventListener('click', () => pulse('armory'));
 for (const button of el('armory').querySelectorAll('[data-rack]')) {
   button.addEventListener('click', () => pulse(button.dataset.rack));
@@ -401,7 +482,7 @@ window.addEventListener('keydown', (event) => {
     if (!event.repeat) pulse('arm_close');
     return;
   }
-  if (event.code === 'KeyI' && running && !guide.open && !xrSession && !event.repeat) {
+  if (event.code === 'KeyI' && running && !guide.open && !el('grimoire').open && !xrSession && !event.repeat) {
     event.preventDefault(); event.stopImmediatePropagation(); pulse('armory');
   }
 }, true);

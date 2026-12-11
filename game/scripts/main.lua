@@ -10,6 +10,10 @@ local navigation = include("scripts/navigation.lua")
 local sight=include("scripts/sight.lua")
 local spoils=include("scripts/spoils.lua")
 local encounters=include("scripts/encounters.lua")
+local magic=include("scripts/spell_combat.lua")
+local books=include("scripts/grimoires.lua")
+local library=include("scripts/grimoire_ui.lua")
+local spell_art=include("scripts/spell_art.lua")
 local armory=include("scripts/armory.lua")
 local S = game.state
 local derive = eng.gen.seed_derive
@@ -64,7 +68,7 @@ local function load_area(c)
     local w=S.world
     stream.clear(w)
     S.journey=c
-    w.seed,w.bag=c.seed,spoils.bag(c.seed,c.sword)
+    w.seed,w.bag=c.seed,spoils.bag(c.seed,c.sword,c.spell,game.directory=="/games/massive-library")
     w.sight={wait=0}
     w.director={quiet=0,check=0,sequence=0,pack={}}
     w.at_coffer=false
@@ -73,7 +77,10 @@ local function load_area(c)
     local m=activate(c)
     local p=combat.hero(c.x or m.start[1],c.z or m.start[2],c)
     p.blade,p.ward,p.sigil=w.bag.blade,w.bag.ward,w.bag.sigil
-    p.arms=w.bag.arms
+    p.arms,p.grimoire=w.bag.arms,w.bag.grimoire
+    p.spell=math.max(p.spell,p.grimoire.total)
+    magic.start(p)
+    w.book_open,w.book_dirty,w.book_unsaved,w.new_school,w.book_index=false,true,false,nil,p.grimoire.equipped
     local practice=0
     for _,xp in ipairs(p.arms.xp) do practice=practice+math.floor(xp/430) end
     p.sword=math.max(p.sword,practice)
@@ -121,6 +128,14 @@ function init()
         local nx,nz=eng.physics.slide_move(0,x-w.base_x,.84,z-w.base_z,dx,dz,radius)
         return nx+w.base_x,nz+w.base_z
     end
+    w.spell_impact=function(e,killed)
+        w.director.quiet,w.recent,w.target_time=0,e,2.5
+        if killed then
+            magic.fallen(S.hero,e)
+            local dropped=spoils.fallen(w,e)
+            if not stream.record(w) or dropped==false then save_warning() end
+        end
+    end
     w.signal=function(event,p,a)
         presentation.signal(w,event,p,a)
         if a and a.hits>0 then
@@ -129,7 +144,10 @@ function init()
         end
         if a and a.victim then w.recent,w.target_time=a.victim,2.5 end
         if a and a.kills then
-            for _,e in ipairs(a.kills) do if spoils.fallen(w,e)==false then save_warning() end end
+            for _,e in ipairs(a.kills) do
+                magic.fallen(p,e)
+                if spoils.fallen(w,e)==false then save_warning() end
+            end
         end
         if a and a.hits>0 and not stream.record(w) then save_warning() end
     end
@@ -151,6 +169,13 @@ local function checkpoint()
     local c, p, w = S.journey, S.hero, S.world
     c.sword, c.spell = p.sword, p.spell
     eng.audio.play(w.assets.audio.checkpoint,p.x-w.base_x,.5,p.z-w.base_z,0)
+    if c.area==2 then
+        local g,found=books.grant(p.grimoire,2+derive(w.seed,"chapter-grimoire",c.chapter)%9)
+        if found then
+            p.grimoire,w.bag.grimoire,w.new_school=g,g,found
+            w.pickup_note,w.pickup_time,w.book_dirty="Recovered "..books.schools[found].book,4,true
+        end
+    end
     campaign.advance(c,S.exit)
     activate(c)
     p.hp,p.focus=combat.max_life,combat.max_focus
@@ -187,6 +212,7 @@ function update(dt)
     if new_game then restart();return end
     if paused then return end
     local p, w, c = S.hero, S.world, S.journey
+    if p.hp>0 and not w.arm_open and library.input(w,p,hud.book_hit) then return end
     if p.hp>0 and armory.input(w,p,hud.arm_hit) then return end
     S.clock = S.clock + dt
     S.banner_time = math.max(0,S.banner_time-dt)
@@ -261,6 +287,7 @@ function update(dt)
         if p.order then tx,tz=p.order.x,p.order.z end
     end
     w.target=hover or (p.order and p.order.target) or (w.target_time>0 and w.recent) or nil
+    if input.cast and not touch and tx and tz then input.spot={x=tx,z=tz,target=hover} end
     local old_x,old_z=p.x,p.z
     combat.step_hero(p,input,dt,w)
     local crossed=stream.sync(w,p,c)
@@ -287,12 +314,12 @@ function update(dt)
     if armory.milestone(p.arms,math.max(r,s,c.chapter-1)) then
         w.arm_unsaved,w.arm_dirty=true,true
     end
-    if w.arm_unsaved and S.clock>=S.retry_at then
-        if spoils.save_bag(w,w.bag) then w.arm_unsaved=false else S.retry_at=S.clock+2;save_warning() end
+    if (w.arm_unsaved or w.book_unsaved) and S.clock>=S.retry_at then
+        if spoils.save_bag(w,w.bag) then w.arm_unsaved,w.book_unsaved=false,false else S.retry_at=S.clock+2;save_warning() end
     end
     if r > S.last_xp or s > S.last_spell then
         S.banner = r > S.last_xp and "Weapon mastery increased. Your strikes reach farther."
-            or "Spell mastery increased. Your fire strikes a wider line."
+            or "Spell mastery increased. Your spells reach farther."
         S.banner_time, S.last_xp, S.last_spell = 3.5, r, s
     end
     if not c.victory then evaluate(w,p) end
@@ -349,6 +376,8 @@ function draw()
     if p.hp>0 and w.can_restock and not note and w.pickup_time<=0 then note="Use supplies  /  Refill for 12 crowns" end
     spoils.draw(w,p)
     presentation.draw(w,p)
+    spell_art.draw(w,p)
+    library.publish(w,p)
     if w.arm_dirty then
         w.review=armory.card(w,p)
         local weapon=p.arms.items[p.arms.equipped]
@@ -357,6 +386,6 @@ function draw()
     end
     if eng.xr.is_active() then
         presentation.xr_vitals(w,p)
-        if w.arm_open then hud.xr_armory(w,p) end
+        if w.arm_open or w.book_open then hud.xr_armory(w,p) end
     else hud.draw(w,p,c,combat,line,note) end
 end

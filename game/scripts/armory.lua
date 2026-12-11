@@ -13,7 +13,7 @@ end
 local function persist(w,p,a,coins)
     if not spoils.settle(w) then return false end
     local b=w.bag
-    local next_bag={arms=a,coins=coins,blade=b.blade,ward=b.ward,sigil=b.sigil}
+    local next_bag={arms=a,grimoire=b.grimoire,coins=coins,blade=b.blade,ward=b.ward,sigil=b.sigil}
     if not spoils.save_bag(w,next_bag) then return false end
     w.bag,p.arms=next_bag,a
     return true

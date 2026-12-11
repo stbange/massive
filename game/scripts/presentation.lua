@@ -150,7 +150,7 @@ function M.signal(w, event, p, a)
     local sound = (event == "enemy" or event=="shot_hit") and "impact" or event
     if event=="enemy" and p.heal_x then sound="loot" end
     eng.audio.play(w.assets.audio[sound], p.x-w.base_x, .8, p.z-w.base_z, 0)
-    if event == "dodge" or event=="shot_hit" or (a and a.move.item and a.move.item.speed>0) then return end
+    if (a and a.move.spell_id and a.move.spell_id~=1) or event == "dodge" or event=="shot_hit" or (a and a.move.item and a.move.item.speed>0) then return end
     local i = w.effect_index % #w.effects + 1
     w.effect_index = i
     local e = w.effects[i]

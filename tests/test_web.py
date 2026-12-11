@@ -16,14 +16,15 @@ XR_FIXTURE = """
   const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
   const proj = [1.4,0,0,0, 0,1.4,0,0, 0,0,-1.001,-1, 0,0,-.16,0];
   const transform = {position:{x:0,y:0,z:0}, orientation:{x:0,y:0,z:0,w:1}};
+  window.xrTestPad = {buttons: Array.from({length:6}, () => ({value:0, pressed:false})), axes:[0,0,0,0]};
   class Session extends EventTarget {
-    inputSources = [];
+    inputSources = [{handedness:'left', gripSpace:{}, gamepad:window.xrTestPad}];
     updateRenderState(state) { this.renderState = state; }
     async requestReferenceSpace() { return {}; }
     requestAnimationFrame(callback) {
       return requestAnimationFrame((time) => {
         if (this.closed) return;
-        callback(time, {getViewerPose: () => ({transform, views:[0,1].map((index) =>
+        callback(time, {getPose: () => ({transform}), getViewerPose: () => ({transform, views:[0,1].map((index) =>
           ({index, transform:{inverse:{matrix:identity}}, projectionMatrix:proj}))})});
       });
     }
@@ -261,11 +262,25 @@ def test(browser, url, screenshots):
     })""")
     desktop.evaluate("""() => {
       window.xrFrames = 0;
+      const grimoire = Module.onGrimoire;
+      Module.onGrimoire = (open, card) => {
+        window.xrBook = {open: !!open, id: Number(card.split(String.fromCharCode(10))[1])};
+        grimoire(open, card);
+      };
       const submit = Module._eng_web_submit_xr_frame;
       Module._eng_web_submit_xr_frame = (...args) => { submit(...args); window.xrFrames++; };
     }""")
     desktop.get_by_role('button', name='Enter VR').click()
     desktop.wait_for_function('window.xrFrames >= 3')
+    desktop.evaluate('xrTestPad.buttons[5].pressed = true')
+    desktop.wait_for_function('window.xrBook?.open')
+    first = desktop.evaluate('xrBook.id')
+    desktop.evaluate('xrTestPad.buttons[5].pressed = false; xrTestPad.axes[2] = 1')
+    desktop.wait_for_function('id => xrBook.id === id + 1', arg=first)
+    expect(desktop.get_by_role('dialog', name='Grimoire')).to_be_hidden()
+    desktop.evaluate('xrTestPad.axes[2] = 0; xrTestPad.buttons[5].pressed = true')
+    desktop.wait_for_function('!xrBook.open')
+    desktop.evaluate('xrTestPad.buttons[5].pressed = false')
     desktop.get_by_role('button', name='Exit VR').click()
     expect(desktop.get_by_role('button', name='Enter VR')).to_be_visible()
     if screenshots:
@@ -319,7 +334,7 @@ def test(browser, url, screenshots):
     start(phone, url, errors)
     expect(phone.locator('#touch')).to_be_visible()
     expect(phone.get_by_role('group', name='Aim joystick')).to_have_count(0)
-    for name in ('Attack with Pitchfork', 'Spell', 'Dodge', 'Use'):
+    for name in ('Attack with Pitchfork', 'Cast Rushlight', 'Dodge', 'Use'):
         expect(phone.get_by_role('button', name=name, exact=True)).to_be_visible()
     phone.get_by_role('button', name='Armory', exact=True).tap()
     mobile_rack = phone.get_by_role('dialog', name='Armory')
@@ -328,7 +343,7 @@ def test(browser, url, screenshots):
     expect(mobile_rack.locator('#arm-training')).to_contain_text('Equipped')
     mobile_rack.get_by_role('button', name='Close armory').tap()
     sword = phone.get_by_role('button', name='Attack with Cudgel', exact=True)
-    spell = phone.get_by_role('button', name='Spell', exact=True)
+    spell = phone.get_by_role('button', name='Cast Rushlight', exact=True)
     hint = phone.locator('#attack-hint')
     expect(sword).to_have_attribute('aria-pressed', 'true')
     expect(hint).to_have_text('Tap an enemy')
@@ -400,6 +415,66 @@ def test(browser, url, screenshots):
     print('Chromium WebGL2, mouse orders, animated fog, coffer weapon, equipment persistence, mobile armory, combat HUD, map, pause, simulated XR and mobile travel passed')
 
 
+def test_library(browser, url, screenshots):
+    errors = []
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+    trial = url.split('?')[0] + '?trial=grimoires'
+    start(page, trial, errors)
+    page.get_by_role('button', name='Grimoire', exact=True).tap()
+    book = page.get_by_role('dialog', name='Grimoire')
+    schools = book.locator('#book-school')
+    chapters = book.locator('#book-chapters button')
+    expect(schools.locator('option')).to_have_count(10)
+    names = set()
+    for i in range(10):
+        schools.select_option(str(i))
+        expect(chapters.first).to_have_attribute('data-id', str(i * 10 + 1))
+        expect(book.locator('#book-level')).to_have_text('School 10/10')
+        expect(chapters).to_have_count(10)
+        expect(book.locator('#book-chapters [data-locked="false"]')).to_have_count(10)
+        names.update(label[4:] for label in chapters.all_text_contents())
+    assert len(names) == 100
+    expect(chapters.last).to_contain_text('The Thirteenth Hour')
+    schools.select_option('1')
+    expect(chapters.last).to_contain_text('Ashfall Furnace')
+    chapters.last.tap()
+    expect(book.locator('#book-progress')).to_have_text('Mastery 10/10')
+    expect(book.locator('#book-effect')).to_contain_text('Black embers')
+    book.locator('#book-deep').tap()
+    expect(book.locator('#book-deep')).to_have_attribute('aria-pressed', 'true')
+    book.locator('#book-prepare').tap()
+    expect(book.locator('#book-prepare')).to_have_text('Prepared')
+    if screenshots: page.screenshot(path=screenshots / 'grimoire-phone.png')
+    book.get_by_role('button', name='Close grimoire').tap()
+    action = page.get_by_role('button', name='Cast Ashfall Furnace')
+    expect(action).to_have_attribute('aria-pressed', 'true')
+    action.tap()
+    field = page.locator('#canvas').bounding_box()
+    page.touchscreen.tap(field['x'] + field['width'] * .59, field['y'] + field['height'] * .45)
+    page.wait_for_function("() => Number(/Focus (\\d+)/.exec(document.querySelector('#hud-vitals').textContent)?.[1]) < 68")
+    page.reload()
+    page.get_by_role('button', name='Continue journey').tap(timeout=30000)
+    page.get_by_role('button', name='Grimoire', exact=True).tap()
+    expect(book.locator('#book-spell')).to_have_text('Ashfall Furnace')
+    expect(book.locator('#book-deep')).to_have_attribute('aria-pressed', 'true')
+    expect(book.locator('#book-prepare')).to_be_disabled()
+    start(page, url, errors)
+    expect(page.locator('#hud-vitals')).to_contain_text('Spell mastery 1')
+    page.get_by_role('button', name='Grimoire', exact=True).tap()
+    expect(book.locator('#book-spell')).to_have_text('Rushlight')
+    expect(book.locator('#book-progress')).to_contain_text('Mastery 1/10')
+    expect(book.locator('#book-wide')).to_be_disabled()
+    schools.select_option('1')
+    expect(book.locator('#book-level')).to_have_text('Undiscovered')
+    expect(book.locator('#book-prepare')).to_be_disabled()
+    if screenshots:
+        page.set_viewport_size({'width': 1360, 'height': 850})
+        page.screenshot(path=screenshots / 'grimoire-desktop.png')
+    page.close()
+    assert not errors, errors
+    print('All 100 library chapters, touch casting, mastery forms, persistence and isolated campaign saves passed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle', type=Path)
@@ -418,7 +493,9 @@ def main():
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(executable_path=args.chromium or shutil.which('chromium'),
                         args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
-                    test(browser, f'http://127.0.0.1:{server.server_port}/massive/?seed=42', args.screenshots)
+                    url = f'http://127.0.0.1:{server.server_port}/massive/?seed=42'
+                    test_library(browser, url, args.screenshots)
+                    test(browser, url, args.screenshots)
                     browser.close()
             finally:
                 server.shutdown()

@@ -1,4 +1,5 @@
 local M={}
+local books=eng.mod.include("scripts/grimoires.lua")
 local weapons=eng.mod.include("scripts/weapons.lua")
 local chunks=eng.mod.include("scripts/chunks.lua")
 local floor,min,max=math.floor,math.min,math.max
@@ -68,16 +69,17 @@ function M.load_chunk(w,ch,plan,map)
     end
 end
 
-function M.bag(seed,old_sword)
+function M.bag(seed,old_sword,old_spell,library)
     local raw=eng.save.read("purse-"..seed) or ""
-    local header,arms=raw:match("^([^|]+)|(.+)$")
-    local coin,blade,ward,sigil,key,id=(header or raw):match("^B[12]:(%d+):(%d+):(%d+):(%d+):([%d_%-]*):([qrpc]?%d*)$")
+    local header,arms,magic=raw:match("^([^|]+)|([^|]+)|(.+)$")
+    if not header then header,arms=raw:match("^([^|]+)|(.+)$") end
+    local coin,blade,ward,sigil,key,id=(header or raw):match("^B[123]:(%d+):(%d+):(%d+):(%d+):([%d_%-]*):([qrpc]?%d*)$")
     return {coins=min(999999999,tonumber(coin) or 0),blade=min(9,tonumber(blade) or 0),ward=min(9,tonumber(ward) or 0),
-            sigil=min(9,tonumber(sigil) or 0),key=key~="" and key or nil,id=id,arms=weapons.decode(arms) or weapons.new(old_sword)}
+            sigil=min(9,tonumber(sigil) or 0),key=key~="" and key or nil,id=id,grimoire=books.decode(magic) or books.new(old_spell,library),arms=weapons.decode(arms) or weapons.new(old_sword)}
 end
 
 function M.save_bag(w,b)
-    return eng.save.write("purse-"..w.seed,string.format("B2:%d:%d:%d:%d:%s:%s|%s",b.coins,b.blade,b.ward,b.sigil,b.key or "",b.id or "",weapons.encode(b.arms)))
+    return eng.save.write("purse-"..w.seed,string.format("B3:%d:%d:%d:%d:%s:%s|%s|%s",b.coins,b.blade,b.ward,b.sigil,b.key or "",b.id or "",weapons.encode(b.arms),books.encode(b.grimoire)))
 end
 
 -- The purse contains the last paid source. Finish its receipt before paying another pile,
@@ -156,21 +158,25 @@ local function collect(w,p,ch,id,it)
         arms=weapons.copy(arms)
         arms.items[#arms.items+1]=it.weapon
     end
-    local next_bag={arms=arms,coins=min(999999999,b.coins+r.coins),blade=b.blade,ward=b.ward,sigil=b.sigil,key=ch.key,id=id}
+    local g,found=b.grimoire,nil
+    if it.grade>=2 then g,found=books.discover(g,eng.gen.seed_derive(w.seed,"grimoire/"..ch.key.."/"..id,1)%9) end
+    local next_bag={arms=arms,grimoire=g,coins=min(999999999,b.coins+r.coins),blade=b.blade,ward=b.ward,sigil=b.sigil,key=ch.key,id=id}
     local note="+"..r.coins.." crowns"
     if r.gear and r.rank>b[r.gear] then
         next_bag[r.gear]=r.rank
         note=note.."  /  "..names[r.gear].." +"..r.rank
     end
     if not M.save_bag(w,next_bag) then w.loot_error=true;return end
-    w.bag,p.arms=next_bag,arms
+    w.bag,p.arms,p.grimoire=next_bag,arms,g
+    if found then w.book_dirty=true;w.new_school=found end
     if it.weapon then w.last_weapon=#arms.items;w.arm_dirty=true end
     p.blade,p.ward,p.sigil=next_bag.blade,next_bag.ward,next_bag.sigil
     p.hp,p.focus=min(100,p.hp+r.life),min(68,p.focus+r.focus)
     if r.life>0 then note=note.."  /  Life +"..r.life end
     if r.focus>0 then note=note.."  /  Focus +"..r.focus end
     if it.weapon then note=weapons.rarity[it.weapon.rarity].." "..weapons.name(it.weapon).."  /  "..note end
-    w.pickup_note,w.pickup_time=note,2.7
+    if found then note="Found "..books.schools[found].book.."  /  "..note end
+    w.pickup_note,w.pickup_time=note,found and 4 or 2.7
     eng.audio.play(w.assets.audio.loot,p.x-w.base_x,.3,p.z-w.base_z,0)
     if not M.settle(w) then w.loot_error=true end
     return true
@@ -180,7 +186,7 @@ function M.restock(w,p)
     if not w.at_coffer or w.bag.coins<12 or (p.hp>=100 and p.focus>=68) then return end
     if not M.settle(w) then w.loot_error=true;return end
     local b=w.bag
-    local after={arms=w.bag.arms,coins=b.coins-12,blade=b.blade,ward=b.ward,sigil=b.sigil}
+    local after={arms=w.bag.arms,grimoire=b.grimoire,coins=b.coins-12,blade=b.blade,ward=b.ward,sigil=b.sigil}
     if not M.save_bag(w,after) then w.loot_error=true;return end
     w.bag,p.hp,p.focus=after,100,68
     w.pickup_note,w.pickup_time="Supplies restored Life and Focus.  -12 crowns",2.7

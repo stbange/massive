@@ -1,4 +1,4 @@
-[Play Massive](https://stbange.github.io/massive/)
+[Play Massive](https://stbange.github.io/massive/) · [Try all 100 spells in the Ashwick Library](https://stbange.github.io/massive/?trial=grimoires)
 
 # Massive
 
@@ -16,6 +16,7 @@ The red Life globe and blue Focus globe flank the skill belt. The first belt slo
 | Dodge | Space or Shift | South face button | Right grip or primary face button |
 | Interact | E or click a cleared story marker | East face button | Left grip or primary face button |
 | Armory | I | Right stick click | Right secondary face button |
+| Grimoire | G | North face button | Left secondary face button |
 | Area map | M or click the minimap | Back / Select | — |
 
 Manual movement and dodging cancel a mouse order. On mobile web, move with the stick and tap an enemy to use the equipped weapon or selected spell. Tap an attack button and then the ground to force one attack. **Map** opens the area map. Press H or use the browser's **Menu** button to pause and open the field guide.
@@ -43,6 +44,27 @@ The hero starts with 10 Strength and 10 Agility. A new overall power tier awards
 Ordinary foes have a one-in-twelve chance to leave a weapon. Coffers and champions roll twice and award the rarer result. Chapter bosses always drop Rare or better. Worn, Sound, Fine and Masterwork craftsmanship modifies base damage. Field weapon rarity ranges from Common (60%) through Uncommon (28%), Rare (10%), Epic (1.8%) and Legendary (0.19%) to Mythic (0.01%). A boss weapon has a 0.2% Mythic chance. The armory holds 96 weapons. Salvage a spare for crowns to free a slot. A weapon pile stays on the ground while the armory is full.
 
 In seed **662047**, the coffer beside Ashwick Farm holds **The Last Furrow**. Equip it and land three full thrusts to send a spectral furrow through enemies in a line. The web trial stores its progress in a separate save slot. [Play The Last Furrow trial](https://stbange.github.io/massive/?trial=last-furrow)
+
+## Grimoires
+
+Your family’s prayer book teaches **Rushlight**, a pale stroke that cuts a lane through the farm raiders. Coffers and champions carry undiscovered grimoires. Chapter records can also return a book to you. Each newly discovered book teaches its first spell.
+
+| School | Try this in a fight |
+| --- | --- |
+| Vigil | Interrupt a healer with **Passing Bell**. Peal spreads the interrupt, while a mastered Knell can break a giant’s charge. |
+| Hearthfire | Lodge a **Live Coal** in a raider, then use **Rake the Coals** to spend its remaining burn in one hit. |
+| Rime | Chill a pursuer with **Rime Needle**. **Cold Snap** roots it, and **Shatter** scatters its chill to nearby foes. |
+| Tempest | Charge a foe with **Static Nail** to give **Forked Lightning** another jump. |
+| Hedgerow | Plant a **Briar Snare** and add **Rowan Graft**. Lure a foe into it and collect the berry to recover Life. |
+| Ossuary | Send an **Ossuary Hound** after a bowman. Plant a **Funeral Standard** to call the hound back to defend the banner. |
+| Gatewrights | Block a corridor with **Cornerstone**. Cast **Undo the Mortar** when enemies gather at the stone. |
+| Veil | Leave a **Paper Double** to draw an attack. **Exchange of Places** lets you trade positions with it. |
+| Bloodscript | Link two foes with **Twin Veins** so a blow to either wounds the other. |
+| Horology | **Second Stroke** repeats your next weapon attack along its original line. Step aside and fight beside the echo. |
+
+Each effective cast gives one use to its school and one to the individual spell. Hitting a crowd, springing a trap, drawing fire, blocking a blow or healing missing Life can each earn that use. The school opens one spell at each of its ten levels. The spell you practiced also gains personal mastery from 1 to 10. At mastery 5, choose either of its two forms. At 10, the chosen form gains its signature effect. Returning heroes bring their earlier casting practice into Vigil and Rushlight.
+
+Open **Grimoire** or press **G**, select a school and chapter, choose a form if available, then **Prepare**. Close the book and right-click or press **Q** to cast. On mobile, preparing a spell selects it as the primary attack. Tap a foe to cast at it, or tap the spell button and then open ground. On native builds, the arrow keys browse, **E** prepares and **F** switches forms. The Ashwick Library opens every spell at mastery 10 and keeps your choices in a separate save. [Enter the library](https://stbange.github.io/massive/?trial=grimoires)
 
 ## Native and web builds
 
@@ -75,6 +97,7 @@ The web build loads assets relative to its page and stores checkpoints in Indexe
 
 - `game/scripts/content.lua` defines chapter palettes, story motives and enemies. `campaign.lua` connects the story sites, `chunks.lua` generates the dungeon layouts, and `stream.lua` loads terrain and encounters as the hero moves.
 - `content.lua` defines pack roles and variant art. `encounters.lua` controls travel pacing, `spoils.lua` handles drops and coffers, and `sight.lua` tracks exploration. `tools/draw_encounters.py` rebuilds the external warband and loot art.
+- `game/scripts/spell_catalog.lua` holds the ten books, chapter descriptions, school palettes and form names. `spell_rites.lua` defines their actions, `grimoires.lua` handles learning and saves, and `spell_art.lua` draws effects from the external grimoire atlas.
 - `game/scripts/weapon_catalog.lua` defines the 64 subtypes and stable item IDs. `weapons.lua` rolls and saves equipment, `weapon_combat.lua` resolves attacks, and `armory.lua` applies equipment choices. `tools/draw_weapons.py` draws the item icons.
 - `game/scripts/hud.lua` lays out the combat interface. `tools/draw_hud.py` rebuilds its external atlas using Pillow and the fonts in `web/fonts/`.
 - `game/assets/` contains the sprite atlas, textures, OBJ props, articulated voxel parts and WAV sounds. Content edits take effect when the game restarts. Web distributables use `manifest.json` to fetch the external files.
@@ -90,7 +113,7 @@ python3 build-engine/.agents/skills/engine-conformity-check/scripts/check_confor
 python3 tests/run_game.py build-native/engine
 ```
 
-GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, three measured out-and-back patrol routes, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, weapon drops, armory controls, isolated trial saves, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
+GitHub Actions checks C and Lua coverage, dungeon connectivity, four complete campaigns, crowd combat, three measured out-and-back patrol routes, click-to-move across a ford and long-distance streaming. The Chromium game test exercises WebGL2, weapon drops, all 100 grimoire chapters, mobile spell preparation and casting, mastery forms, armory controls, isolated trial saves, mouse targeting, the combat HUD, the area map, pause, mobile attacks, travel checkpoints and a simulated XR session.
 
 ## Licenses
 

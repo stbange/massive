@@ -1,3 +1,4 @@
+local books=eng.mod.include("scripts/grimoires.lua")
 local M={}
 local advance=eng.mod.include('scripts/hud_metrics.lua')
 local chunks=eng.mod.include('scripts/chunks.lua')
@@ -104,7 +105,11 @@ function M.hit(w,h,touch,large,x,y)
 end
 
 local function belt(w,h,p,combat,touch,gamepad,can_use)
-    local sword,spell=combat.rank(p.sword)+1,combat.rank(p.spell)+1
+    local sword=combat.rank(p.sword)+1
+    local id=p.grimoire.equipped
+    local school=books.school(id)
+    local mastery=books.mastery(p.grimoire,id)
+    local _,_,practice=books.progress(p.grimoire,id)
     if touch then
         local size=h<430 and 43 or 53
         local left=math.floor(w/2)-size-56
@@ -112,9 +117,9 @@ local function belt(w,h,p,combat,touch,gamepad,can_use)
         orb(left,h-size-2,size,1,math.ceil(p.hp),combat.max_life,'Life')
         orb(w-left-size,h-size-2,size,2,math.floor(p.focus),combat.max_focus,'Focus')
         text(weapons.families[weapons.catalog[p.arms.items[p.arms.equipped].id].family]:match('^%S+')..' '..roman[sword],w/2,h-32,12,ivory,1,'center')
-        text('Spell '..roman[spell],w/2,h-18,12,muted,1,'center')
+        text(books.schools[school].name..' '..mastery,w/2,h-18,12,muted,1,'center')
         rect(w/2-24,h-17,48*combat.practice(p.sword),1,gold)
-        rect(w/2-24,h-3,48*combat.practice(p.spell),1,0x83aebfff)
+        rect(w/2-24,h-3,48*practice,1,0x83aebfff)
         return
     end
     local left,top,slot,os,total=belt_layout(w,h)
@@ -124,7 +129,7 @@ local function belt(w,h,p,combat,touch,gamepad,can_use)
     for i,label in ipairs(skills) do
         local x=left+(i-1)*(slot+6)
         local cx=x+slot/2
-        local disabled=(i==2 and p.focus<combat.technique('spell',p.spell).cost) or (i==4 and not can_use)
+        local disabled=(i==2 and p.focus<combat.equipped_spell(p).cost) or (i==4 and not can_use)
         local waiting=i==3 and p.dodge/combat.dodge_delay or (i<3 and p.wait/(p.last_attack_time or .7) or 0)
         local fraction=math.min(1,math.max(0,waiting))
         tile(x,top,slot,slot,512+(i-1)*64,0,64,64,disabled and 0x918a7eff or white)
@@ -133,16 +138,17 @@ local function belt(w,h,p,combat,touch,gamepad,can_use)
             rect(x+3,top+3,slot-6,slot-6,0x211c19ff)
             tile(x+4,top+4,slot-8,slot-8,512+k%16*32,68+math.floor(k/16)*32,32,32,white)
         end
+        if i==2 then tile(x+4,top+4,slot-8,slot-8,(school-1)*48,444,48,48,disabled and muted or white) end
         if fraction>0 then rect(x+2,top+2,slot-4,(slot-4)*fraction,0x0c0b10bf) end
         local key=(gamepad and pad or binds)[i]
         local kw=measure(key,11,1)+8
         rect(cx-kw/2,top-5,kw,14,0x211c18ff)
         text(key,cx,top-5,11,gold,1,'center')
         if i==1 then label=weapons.catalog[p.arms.items[p.arms.equipped].id].name
-            if measure(label,14,1)>slot+4 then label=weapons.families[weapons.catalog[p.arms.items[p.arms.equipped].id].family]:match('^%S+') end elseif i==2 then label=label..' '..roman[spell] end
+            if measure(label,14,1)>slot+4 then label=weapons.families[weapons.catalog[p.arms.items[p.arms.equipped].id].family]:match('^%S+') end elseif i==2 then label=books.schools[school].name..' '..mastery end
         if i<=2 then
             rect(x+4,h-7,slot-8,2,0x543f32ff)
-            rect(x+4,h-7,(slot-8)*combat.practice(i==1 and p.sword or p.spell),2,i==1 and gold or 0x83aebfff)
+            rect(x+4,h-7,(slot-8)*(i==1 and combat.practice(p.sword) or practice),2,i==1 and gold or 0x83aebfff)
         end
         text(label,cx,top+slot+1,math.min(15,slot*.34),i==4 and can_use and gold or ivory,1,'center')
     end
@@ -273,9 +279,44 @@ local function draw_armory(w,width,height)
     end
 end
 
+local book_buttons={"Prev spell","Next spell","Prev book","Next book","Prepare","Form","Close"}
+function M.book_hit(width,height,px,py)
+    for i=1,#book_buttons do
+        local x,y,w,h=arm_button(width,height,i)
+        if px>=x and px<=x+w and py>=y and py<=y+h then return i end
+    end
+end
+local function draw_book(w,width,height)
+    local c=w.book_card
+    local l=c.lines
+    local x,y,wide,tall=arm_box(width,height)
+    card(x,y,wide,tall)
+    tile(x+12,y+10,45,45,(books.school(c.id)-1)*48,444,48,48)
+    text(l[5],x+65,y+10,16,gold,2)
+    text(l[6],x+65,y+32,19,ivory,2)
+    text(l[9].."   "..l[10],x+14,y+63,14,gold)
+    local row=y+86
+    for _,line in ipairs(wrap(l[7],wide-30,15)) do text(line,x+14,row,15,ivory);row=row+18 end
+    row=row+7;text((l[18]~="" and l[18] or l[17]).."  /  "..l[11].." Focus",x+14,row,14,gold)
+    row=row+21;text("Form  "..(l[14]==0 and (l[8]<5 and "Opens at mastery 5" or l[12].." / "..l[13]) or l[11+l[14]]),x+14,row,14,ivory)
+    for _,line in ipairs(wrap(l[19],wide-30,13)) do row=row+16;text(line,x+14,row,13,muted) end
+    for i,label in ipairs(book_buttons) do
+        local bx,by,bw,bh=arm_button(width,height,i)
+        rect(bx,by,bw,bh,0x51412fff);text(label,bx+bw/2,by+3,14,ivory,1,'center')
+    end
+end
 function M.xr_armory(w,p)
     local c=w.review
-    local lines={c.lines[1],c.lines[2],c.lines[3],c.lines[7],c.lines[8],"Stick: browse / train   Grip: equip"}
+    local lines
+    if w.book_open then
+        local l=w.book_card.lines
+        lines={l[5],l[6].."  /  "..l[11].." Focus",l[9],l[10]}
+        for _,line in ipairs(wrap(l[7],280,13)) do lines[#lines+1]=line end
+        lines[#lines+1]=l[14]>0 and "Form  "..l[11+l[14]] or (l[8]>=5 and l[12].." / "..l[13] or "Forms open at mastery 5")
+        lines[#lines+1]=l[18]~="" and l[18] or l[17]
+        lines[#lines+1]="Stick to browse. Left grip to prepare."
+        lines[#lines+1]="Right grip changes the form."
+    else lines={c.lines[1],c.lines[2],c.lines[3],c.lines[7],c.lines[8],"Stick: browse / train   Grip: equip"} end
     for row,line in ipairs(lines) do
         local offset=-#line*.12
         for j=1,#line do
@@ -333,8 +374,10 @@ function M.draw(w,p,c,combat,line,note)
     if w.guide then
         local cw=math.min(width-28,348);local x,y=(width-cw)/2,math.max(8,(height-210)/2)
         card(x,y,cw,204);text('Field guide',x+16,y+8,23,gold,2)
-        local guide={'Click ground to move, or a foe to strike.','WASD / arrows   Move directly','1 / Enter   Weapon       Q / RMB   Spell','Space   Dodge       E   Interact','I   Armory       M   Map       R twice   New seed','H   Return to the game'}
+        local guide={'Click ground to move, or a foe to strike.','WASD / arrows   Move directly','1 / Enter   Weapon       Q / RMB   Spell','Space   Dodge       E   Interact','G   Grimoire     I   Armory     M   Map','H   Return to the game'}
         for i,s in ipairs(guide) do text(s,x+16,y+23+i*23,15,ivory) end
+    elseif w.book_open and not w.web_book then
+        draw_book(w,width,height)
     elseif w.arm_open and not w.web_arm then
         draw_armory(w,width,height)
     elseif w.map_open then
@@ -347,8 +390,8 @@ function M.draw(w,p,c,combat,line,note)
     for i=#batch,n+1,-1 do batch[i]=nil end
     eng.render.hud_tiles(w.assets.tex.hud,batch)
     local foe=e and e.hp>0 and (e.def.name..' '..math.ceil(100*e.hp/e.def.hp)..'%') or ''
-    eng.render.hud_status(math.ceil(p.hp),math.floor(p.focus),combat.rank(p.sword)+1,combat.rank(p.spell)+1,
-        math.ceil(8*p.wait/(p.last_attack_time or .7)),math.ceil(8*p.dodge/combat.dodge_delay),combat.technique('spell',p.spell).cost,
+    eng.render.hud_status(math.ceil(p.hp),math.floor(p.focus),combat.rank(p.sword)+1,books.mastery(p.grimoire,p.grimoire.equipped),
+        math.ceil(8*p.wait/(p.last_attack_time or .7)),math.ceil(8*p.dodge/combat.dodge_delay),combat.equipped_spell(p).cost,
         w.can_use or p.hp<=0,w.map_open,w.region_name,line,foe,inventory)
 end
 

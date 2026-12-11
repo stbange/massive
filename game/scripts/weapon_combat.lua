@@ -1,4 +1,6 @@
 local weapons=eng.mod.include("scripts/weapons.lua")
+local magic=eng.mod.include("scripts/spell_combat.lua")
+local effects=eng.mod.include("scripts/spell_world.lua")
 local M={}
 local min,max,sqrt=math.min,math.max,math.sqrt
 
@@ -48,13 +50,19 @@ end
 local function strike(p,a,e,travel,world)
     local m,item=a.move,a.move.item
     local evasion,resist=defenses(e,item.kind)
+    if p.arcane and effects.get(p,e,"sunder") then resist=0 end
     local full=a.rand(10000)<weapons.chance(p.arms,item,evasion)*100
     local raw=(item.low+a.rand(item.high-item.low+1))*m.scale*m.force
     local guard=e.def.style=="guard" and e.phase=="idle" and -(a.x*e.ax+a.z*e.az)>.58
+    if p.arcane and effects.get(p,e,"sunder") then guard=false end
     local through=item.pen/100
     local damage=raw*(1-resist*(1-through))*(guard and (.48+.52*through) or 1)
     if full and item.trait==6 and e.hp<e.def.hp*.5 then damage=damage*1.14 end
+    local previous,winding=e.hp,e.phase=="wind"
+    damage=magic.modify(p,e,damage,true,a)
     wound(a,e,damage*(full and 1 or .25),full and (not guard or item.pen>=35) and item.stagger/1000 or 0)
+    if winding and (e.phase~="wind" or e.hp<=0) then effects.interrupted(p) end
+    magic.after(p,e,previous-e.hp,true)
     if full and item.trait==4 and not e.boss then
         e.x,e.z=world.move(e.x,e.z,-a.x*.85,-a.z*.85,e.radius)
     end
@@ -62,7 +70,7 @@ local function strike(p,a,e,travel,world)
     a.hits=a.hits+1
     if full and not a.full then
         a.full=true
-        if item.rarity==6 and p.arms.items[p.arms.equipped]==item then
+        if not a.ghost and item.rarity==6 and p.arms.items[p.arms.equipped]==item then
             p.arms.chain=(p.arms.chain+1)%3
             if p.arms.chain==0 then a.echo={x=e.x,z=e.z,power=raw} end
         end
@@ -113,12 +121,23 @@ function M.resolve(p,a,world,from,to)
     end
     if nearest then strike(p,a,nearest,nearest_along,world) end
     if a.hits>0 then
-        practice(p,a)
+        if a.ghost then
+            a.credit:credit()
+            if a.accelerator then a.accelerator:credit() end
+        else practice(p,a) end
         if a.echo then signature(p,a,world) end
     end
 end
 
 function M.release(p,a,world)
+    magic.weapon(p,a,world,function(copy,w)
+        copy.hits,copy.distance,copy.rand=0,0,weapons.random(p.stroke or 1)
+        if copy.move.item.speed>0 then
+            p.shots=p.shots or {};p.shots[#p.shots+1]=copy
+        else
+            M.resolve(p,copy,w,0,copy.move.range);w.signal("shot_hit",p,copy)
+        end
+    end)
     p.stroke=(p.stroke or 0)+1
     a.ox,a.oz,a.hits,a.distance=p.x,p.z,0,0
     a.rand=weapons.random(eng.gen.seed_derive(world.seed or 1,"weapon-strike",p.stroke))

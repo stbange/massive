@@ -420,9 +420,10 @@ do
     local ui=include('scripts/hud.lua')
     local w,p=open(1,1,0)
     p.hp,p.focus,p.sword,p.spell=47,3,8,26
+    p.grimoire.practice[1]=14
     p.wait,p.dodge=.24,.56
     update(.01);draw()
-    assert(status[1]==47 and status[2]==3 and status[3]==2 and status[4]==3 and status[5]>0 and status[6]>0)
+    assert(status[1]==47 and status[2]==3 and status[3]==2 and status[4]==5 and status[5]>0 and status[6]>0)
     local function fill_y(source)
         for _,q in ipairs(tiles) do if q[5]==source and q[7]==128 then return q[6] end end
     end
@@ -472,6 +473,7 @@ end
 assert(loadfile("tests/warbands.lua"))()(open,definition,rules,visual)
 
 assert(loadfile("tests/weapons.lua"))()(open,rules,visual)
+assert(loadfile("tests/grimoires.lua"))()(open,rules)
 
 debug.sethook()
 local output=assert(io.open(arg[1],'w'))

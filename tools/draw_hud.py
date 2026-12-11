@@ -247,6 +247,8 @@ def make():
         ATLAS.paste(emblem(i), (512 + i * 64, 0))
     ATLAS.paste(plate(), (0, 132))
     ATLAS.paste(Image.open(ROOT / "game/assets/sprites/weapons.png"), (512, 68))
+    seals = Image.open(ROOT / "game/assets/sprites/grimoires.png")
+    ATLAS.paste(seals.crop((0, 0, 480, 48)), (0, 444))
     d = ImageDraw.Draw(ATLAS)
     d.rectangle((1012, 0, 1023, 11), fill="white")
     metrics = []

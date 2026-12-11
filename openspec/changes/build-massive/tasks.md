@@ -45,3 +45,10 @@
 - [x] 7.2 Resolve equipped weapon geometry, projectile travel, hit rolls, practice and attributes.
 - [x] 7.3 Integrate drops, equipment, armory controls and backward-compatible durable saves.
 - [x] 7.4 Verify all subtypes and rarity boundaries, play the campaigns and test equipment in the web build.
+
+## 8. Grimoires
+
+- [x] 8.1 Implement ten books, one hundred spells, two forms per spell and ten levels of individual mastery.
+- [x] 8.2 Integrate effective-use progression, seeded discovery, legacy saves and combat rewards.
+- [x] 8.3 Build the grimoire, its field effects and the isolated library trial across input modes.
+- [x] 8.4 Exercise every spell, chapter and mastery level, and verify campaign, browser and release builds.

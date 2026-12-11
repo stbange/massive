@@ -32,3 +32,7 @@ Resolve weapon geometry and projectile travel before rolling a full hit or graze
 - A far view reduces character pixels. Raise contrast through readable silhouettes, persistent ground marks, distinct attack shapes and native-resolution UI. Verify on desktop and a mobile viewport.
 - Renderer depth linearization differs in orthographic projection. Keep the existing perspective behavior for XR and test water, shadows and smoke in a rendered scene.
 - Physical-device frame targets depend on the laptop, phone and headset selected for acceptance. Software rendering verifies the pipeline and visuals.
+
+## Grimoires
+
+The external catalog preserves school and chapter order as stable spell IDs. Each seed's purse holds its book discoveries, independent school and spell practice, chosen forms and prepared spell. A cast carries its original parameters while its traps, statuses, servants and echoes resolve. Successful actions grant practice once. Presentation and input share the same Lua decisions on every platform. The library demonstration has a separate browser save directory.

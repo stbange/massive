@@ -1,4 +1,6 @@
 local M = {}
+local magic=eng.mod.include("scripts/spell_combat.lua")
+local books=eng.mod.include("scripts/grimoires.lua")
 local weapon_combat=eng.mod.include("scripts/weapon_combat.lua")
 local cos, sqrt, abs = math.cos, math.sqrt, math.abs
 M.max_life, M.max_focus, M.dodge_delay = 100,68,.9
@@ -42,6 +44,11 @@ function M.equipped_move(p)
     return M.technique("sword",p.sword)
 end
 
+function M.equipped_spell(p)
+    if p.grimoire then return books.move(p.grimoire,p.grimoire.equipped,M.rank(p.spell)+1) end
+    return M.technique("spell",p.spell)
+end
+
 function M.hero(x, z, s)
     return {x=x, z=z, ax=0, az=-1, mx=0, mz=0, hp=M.max_life, focus=M.max_focus, sword=s.sword,
             spell=s.spell, wait=0, evade=0, dodge=0, invuln=0, hurt=0, elapsed=0, last_aim=false}
@@ -53,10 +60,14 @@ function M.enemy(id, def, x, z, boss)
             boss=boss, ax=0, az=1, tx=0, tz=1, phase="idle", timer=0, elapsed=0, hurt=0}
 end
 
-function M.hero_damage(p, damage)
-    if p.evade > 0 or p.invuln > 0 then return false end
+function M.hero_damage(p, damage, enemy, world)
+    if p.evade>0 then magic.dodged(p);return false end
+    if p.invuln>0 then return false end
+    damage=magic.defend(p,enemy,damage,world)
+    if damage<=0 then return false end
     p.hp = math.max(0, p.hp - math.max(1,damage-(p.ward or 0)))
     p.hurt, p.invuln = .24, .26
+    magic.after_wound(p)
     return true
 end
 
@@ -91,6 +102,7 @@ function M.hit_enemies(p, attack, enemies, visible)
 end
 
 function M.step_hero(p, input, dt, world)
+    magic.update(p,dt)
     weapon_combat.step(p,world,dt)
     p.elapsed = p.elapsed + dt
     p.evade, p.dodge = math.max(0, p.evade - dt), math.max(0, p.dodge - dt)
@@ -111,16 +123,17 @@ function M.step_hero(p, input, dt, world)
         p.attack = nil
         world.signal("dodge", p)
     end
-    local speed = p.attack and 3.6 or 5.3
+    local speed = (p.attack and 3.6 or 5.3)*magic.hero_speed(p)
     if p.evade > 0 then dx, dz, speed = p.roll_x, p.roll_z, 14 end
     if dx ~= 0 or dz ~= 0 then p.x, p.z = world.move(p.x, p.z, dx * speed * dt, dz * speed * dt, .36) end
     if p.wait == 0 and p.evade == 0 and (input.cast or input.sword) then
         local kind = input.cast and "spell" or "sword"
-        local move = kind=="sword" and M.equipped_move(p) or M.technique(kind,p[kind])
+        local move = kind=="sword" and M.equipped_move(p) or M.equipped_spell(p)
         if p.focus >= move.cost then
+            magic.tempo(p,move)
             p.focus, p.wait, p.last_attack_time = p.focus - move.cost, move.total, move.total
             move.damage=move.damage*(1+.09*(kind=="spell" and (p.sigil or 0) or (p.blade or 0)))
-            p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind, tap=input.tap}
+            p.attack = {kind=kind, move=move, x=p.ax, z=p.az, timer=move.wind, tap=input.tap,spot=input.spot}
         end
     end
     local attack = p.attack
@@ -137,6 +150,7 @@ function M.step_hero(p, input, dt, world)
         if attack.timer <= 0 then
             p.attack = nil
             if attack.move.item then weapon_combat.release(p,attack,world)
+            elseif attack.move.spell_id then magic.release(p,attack,world)
             else attack.hits=M.hit_enemies(p,attack,world.enemies,world.visible) end
             world.signal(attack.kind, p, attack)
         end
@@ -155,7 +169,7 @@ local function wounded(e,world)
 end
 
 function M.step_enemy(e, p, dt, world)
-    if e.hp <= 0 then return end
+    if e.hp <= 0 or magic.enemy(p,e,dt,world) then return end
     if e.arrival then e.arrival=math.max(0,e.arrival-dt) end
     e.elapsed, e.hurt = e.elapsed + dt, math.max(0, e.hurt - dt)
     local dx, dz, distance = M.direction(p.x - e.x, p.z - e.z)
@@ -168,7 +182,7 @@ function M.step_enemy(e, p, dt, world)
         e.heal_x,e.heal_z=nil,nil
         if e.call_x then
             e.mark_x,e.mark_z=e.call_x,e.call_z
-            if (p.x-e.call_x)^2+(p.z-e.call_z)^2<2.8^2 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit) end
+            if (p.x-e.call_x)^2+(p.z-e.call_z)^2<2.8^2 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit,e,world) end
             e.call_x,e.call_z=nil,nil
             e.call_impact=true
         elseif e.ally then
@@ -180,19 +194,19 @@ function M.step_enemy(e, p, dt, world)
             e.ally=nil
         elseif style=="mortar" then
             if (p.x-(e.mark_x or e.x))^2+(p.z-(e.mark_z or e.z))^2<2.8^2 and world.visible(e.x,e.z,p.x,p.z) then
-                M.hero_damage(p,e.def.hit)
+                M.hero_damage(p,e.def.hit,e,world)
             end
         elseif style=="lance" then
             local along=(p.x-e.x)*e.tx+(p.z-e.z)*e.tz
             local across=math.abs((p.x-e.x)*e.tz-(p.z-e.z)*e.tx)
-            if along>=0 and along<=reach and across<=.88 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit) end
-            e.x,e.z=world.move(e.x,e.z,e.tx*1.6,e.tz*1.6,e.radius)
+            if along>=0 and along<=reach and across<=.88 and world.visible(e.x,e.z,p.x,p.z) then M.hero_damage(p,e.def.hit,e,world) end
+            e.x,e.z=magic.enemy_move(p,e,world,e.tx*1.6,e.tz*1.6)
         elseif distance <= reach and (style == "pulse" or distance <= .7 or dot >= .70)
             and world.visible(e.x, e.z, p.x, p.z) then
-            M.hero_damage(p, e.def.hit)
+            M.hero_damage(p,e.def.hit,e,world)
         end
         if style == "charge" then
-            e.x, e.z = world.move(e.x, e.z, e.tx * 2.0, e.tz * 2.0, e.radius)
+            e.x, e.z = magic.enemy_move(p,e,world,e.tx*2,e.tz*2)
         end
         e.phase, e.timer = "recover", e.def.recover
         world.signal("enemy", e)
@@ -205,17 +219,17 @@ function M.step_enemy(e, p, dt, world)
         if d>.15 then
             local step=math.min(d,e.def.speed*dt)
             e.ax,e.az=hx,hz
-            e.x,e.z=world.move(e.x,e.z,hx*step,hz*step,e.radius)
+            e.x,e.z=magic.enemy_move(p,e,world,hx*step,hz*step)
         end
     elseif distance < (e.patrol and 21 or 15) then
         e.ax, e.az = dx, dz
         local style=e.def.style
-        if style=="mend" then e.ally=wounded(e,world) end
+        if style=="mend" and not magic.silenced(p,e) then e.ally=wounded(e,world) end
         if e.ally then
             e.tx,e.tz=M.direction(e.ally.x-e.x,e.ally.z-e.z)
             e.phase,e.timer="wind",e.def.wind
         elseif style=="kite" and distance<4.2 and e.elapsed%(e.def.recover+1.6)>.8 then
-            e.x,e.z=world.move(e.x,e.z,-dx*e.def.speed*dt,-dz*e.def.speed*dt,e.radius)
+            e.x,e.z=magic.enemy_move(p,e,world,-dx*e.def.speed*dt,-dz*e.def.speed*dt)
         elseif distance <= e.def.range and world.visible(e.x, e.z, p.x, p.z) then
             -- A pack trades places at the front rather than releasing every wind-up on one frame.
             if world.attack_slots and world.attack_slots<=0 and not e.boss then return end
@@ -227,7 +241,7 @@ function M.step_enemy(e, p, dt, world)
                 local side=e.id%2==0 and 1 or -1
                 dx,dz=dx*.8+dz*.6*side,dz*.8-dx*.6*side
             end
-            e.x, e.z = world.move(e.x, e.z, dx * e.def.speed * dt, dz * e.def.speed * dt, e.radius)
+            e.x, e.z = magic.enemy_move(p,e,world,dx*e.def.speed*dt,dz*e.def.speed*dt)
         end
     end
 end

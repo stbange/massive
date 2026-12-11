@@ -14,6 +14,7 @@
     <header class="masthead">
       <div class="wordmark"><img src="favicon.png" alt=""><span>Massive</span></div>
       <nav aria-label="Game tools">
+        <button id="book-button" type="button" aria-haspopup="dialog" hidden>Grimoire</button>
         <button id="armory-button" type="button" aria-haspopup="dialog" hidden>Armory</button>
         <button id="map-button" type="button" hidden>Map</button>
         <button id="xr" type="button" hidden>Enter VR</button>
@@ -34,7 +35,7 @@
           <button class="text-button" id="menu-controls" type="button">Controls</button>
           <p id="status" role="status">Preparing the game…</p>
         </div>
-        <a class="credits" href="credits.txt">Credits</a>
+        <div class="credits"><a id="library-link" href="?trial=grimoires">Grimoire trial</a><a href="credits.txt">Credits</a></div>
       </div>
       <div class="sr-only" aria-label="Combat status"><p id="hud-vitals" aria-live="off"></p><p id="hud-loot" aria-live="polite"></p><p id="hud-target"></p><p id="hud-quest" aria-live="polite"></p></div>
       <p id="feedback" class="feedback" role="status" hidden></p>
@@ -50,6 +51,19 @@
         </div>
       </div>
     </section>
+    <dialog id="grimoire" aria-labelledby="book-title">
+      <div class="guide-head"><h2 id="book-title">Grimoire</h2><button id="book-close" type="button" aria-label="Close grimoire">×</button></div>
+      <label class="book-picker">School <select id="book-school"></select></label>
+      <div class="book-spread">
+        <section class="book-index" aria-label="Chapters"><h3 id="book-volume"></h3><div id="book-chapters"></div></section>
+        <section class="book-leaf" aria-live="polite">
+          <div class="book-heading"><i id="book-seal" aria-hidden="true"></i><div><p id="book-level"></p><h3 id="book-spell"></h3></div></div>
+          <p id="book-effect"></p><p id="book-progress"></p><p id="book-cost"></p>
+          <fieldset id="book-forms"><legend>Mastery form</legend><button id="book-wide" type="button"></button><button id="book-deep" type="button"></button></fieldset>
+          <p id="book-signature"></p><p id="book-status" role="status"></p><button id="book-prepare" type="button">Prepare</button>
+        </section>
+      </div>
+    </dialog>
     <dialog id="armory" aria-labelledby="arms-title">
       <div class="guide-head"><h2 id="arms-title">Armory</h2><button data-rack="arm_close" aria-label="Close armory" type="button">×</button></div>
       <div class="arm-families" role="group" aria-label="Browse weapon families">
@@ -68,10 +82,10 @@
     <dialog id="guide" aria-labelledby="guide-title">
       <div class="guide-head"><h2 id="guide-title">Field guide</h2><button id="close-guide" aria-label="Close field guide" type="button">×</button></div>
       <section class="guide-desktop"><h3>Keyboard &amp; mouse</h3>
-        <dl><dt>Move or strike a foe</dt><dd>Left click</dd><dt>Move directly</dt><dd>W A S D</dd><dt>Swing in place</dt><dd>1 / Enter</dd><dt>Cast a spell</dt><dd>RMB / Q / 2</dd><dt>Dodge</dt><dd>Space</dd><dt>Interact</dt><dd>E</dd><dt>Area map</dt><dd>M</dd><dt>Armory</dt><dd>I</dd></dl>
+        <dl><dt>Move or strike a foe</dt><dd>Left click</dd><dt>Move directly</dt><dd>W A S D</dd><dt>Swing in place</dt><dd>1 / Enter</dd><dt>Cast a spell</dt><dd>RMB / Q / 2</dd><dt>Dodge</dt><dd>Space</dd><dt>Interact</dt><dd>E</dd><dt>Area map</dt><dd>M</dd><dt>Armory</dt><dd>I</dd><dt>Grimoire</dt><dd>G</dd></dl>
       </section>
       <section class="guide-touch"><h3>Touch</h3><p>Move with the stick. Tap a foe to attack. To strike empty ground, tap Weapon or Spell, then tap the field.</p></section>
-      <section><h3>Treasure</h3><p>Walk near coffers to open them and near spoils to collect them. Choose weapons and spend attribute points in the Armory. Your best edges, wards and seals equip automatically. Use an opened coffer to refill Life and Focus for 12 crowns.</p></section>
+      <section><h3>Treasure</h3><p>Walk near coffers to open them and near spoils to collect them. Choose weapons and spend attribute points in the Armory. Your best edges, wards and seals equip automatically. Find grimoires in coffers and champion spoils. Prepare a spell in the Grimoire and cast it to learn new chapters. Use an opened coffer to refill Life and Focus for 12 crowns.</p></section>
       <section><h3>Gamepad</h3><p>Left stick moves. Right stick aims. West strikes, right shoulder casts, south dodges, east interacts. Back opens the area map.</p></section>
       <div class="guide-tools"><button id="new-seed" type="button" hidden>New seed</button><button id="touch-toggle" type="button" aria-pressed="false" hidden>Touch controls</button><a href="credits.txt">Credits</a></div>
     </dialog>
