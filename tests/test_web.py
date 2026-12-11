@@ -70,6 +70,7 @@ FOG_PROBE = """
 POINTER_FIXTURE = """
 local start_game,step_game=init,update
 local phase,ox,oz,foe=0
+local walk_x,walk_z
 local function signal(s) eng.log.info("MASSIVE_POINTER "..s) end
 function init()
     start_game()
@@ -88,19 +89,35 @@ function update(dt)
         if not s.test_paused then signal("paused");s.test_paused=true end
         return
     end
-    if phase==0 then
-        local x,y=eng.camera.project(ox-1.6,.04,oz+.5)
+    if phase==0 and s.test_paused then
+        local x,y=eng.camera.project(ox-2.4,.04,oz+.5)
         signal(string.format("ground %.2f %.2f",x,y));phase=1
     elseif phase==1 and s.hero.order then
-        assert(not s.hero.attack);signal("walking");phase=2
-    elseif phase==2 and not s.hero.order and s.hero.x<ox-1.3 then
+        assert(not s.hero.attack and not s.hero.order.target)
+        walk_x,walk_z=s.hero.order.x,s.hero.order.z
+        signal(string.format("walking %.2f %.2f",walk_x,walk_z));phase=2
+    elseif phase==2 and not s.hero.order then
+        local p=s.hero
+        assert((p.x-ox)^2+(p.z-oz)^2>.5^2 and (p.x-walk_x)^2+(p.z-walk_z)^2<.45^2,
+            string.format("Walk ended at %.2f %.2f for %.2f %.2f",p.x,p.z,walk_x,walk_z))
         local x,y=eng.camera.project(foe.x,1.127,foe.z)
         signal(string.format("enemy %.2f %.2f",x,y));phase=3
     elseif phase==3 and foe.hp<foe.def.hp then
         assert(s.hero.sword>0);signal("struck");phase=4
-    elseif phase==4 then
-        local x,y=eng.camera.project(ox+2.9,.04,oz+3.6)
-        signal(string.format("coffer %.2f %.2f",x,y));phase=5
+        foe.x,foe.z=ox+24,oz+24
+    elseif phase==4 and s.world.map_open then phase=5
+    elseif phase==5 and not s.world.map_open then
+        local chest=s.world.chunks["0_0"].chests[1]
+        local x,y=eng.camera.project(chest.x-s.world.base_x,.04,chest.z-s.world.base_z)
+        signal(string.format("coffer %.2f %.2f",x,y));phase=6
+    elseif phase==6 then
+        local order=s.hero.order
+        local chest=s.world.chunks["0_0"].chests[1]
+        if s.world.bag.coins>0 or (order and not order.target and (order.x-chest.x)^2+(order.z-chest.z)^2<2) then
+            signal("collecting");phase=7
+        end
+    elseif phase==7 and s.world.bag.coins>0 then
+        signal("paid");phase=8
     end
 end
 """
@@ -188,7 +205,7 @@ def start(page, url, errors):
 
 def test(browser, url, screenshots):
     errors = []
-    desktop = browser.new_page(viewport={'width': 1360, 'height': 850})
+    desktop = browser.new_page(viewport={'width': 1120, 'height': 700})
     desktop.add_init_script(XR_FIXTURE)
     desktop.add_init_script(FOG_PROBE)
     pointer = []
@@ -208,7 +225,7 @@ def test(browser, url, screenshots):
     desktop.keyboard.press('Escape')
     start(desktop, url, errors)
     def read_trace(prefix):
-        for _ in range(520):
+        for _ in range(1000):
             match = next((message for message in pointer if message.startswith(prefix)), None)
             if match: return match
             desktop.wait_for_timeout(100)
@@ -233,8 +250,14 @@ def test(browser, url, screenshots):
     if screenshots: desktop.screenshot(path=screenshots / 'map.png')
     desktop.keyboard.press('m')
     expect(desktop.locator('#map-button')).to_have_attribute('aria-pressed','false')
-    desktop.mouse.click(*field_point('coffer '))
-    expect(desktop.locator('#hud-loot')).to_contain_text('crowns', timeout=52000)
+    desktop.mouse.move(*field_point('coffer '))
+    desktop.mouse.down()
+    try:
+        read_trace('collecting')
+    finally:
+        desktop.mouse.up()
+    read_trace('paid')
+    expect(desktop.locator('#hud-loot')).to_contain_text('crowns')
     desktop.wait_for_function('sightUpload.visible && sightUpload.unknown && sightUpload.fading')
     expect(desktop.locator('#touch')).to_be_hidden()
     desktop.get_by_role('button', name='Armory', exact=True).click()
